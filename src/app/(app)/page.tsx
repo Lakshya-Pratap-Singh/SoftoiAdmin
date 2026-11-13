@@ -134,6 +134,26 @@ export default async function DashboardPage() {
         description="An overview of Softoi's products, stock, and today's sales."
       />
 
+      {/* Quick actions */}
+      <div className="mb-6">
+        <h2 className="mb-3 text-sm font-medium text-ink-muted">Quick actions</h2>
+        <div className="flex flex-wrap gap-2">
+          {quickActions.map((action) => {
+            const Icon = action.icon;
+            return (
+              <Link
+                key={action.href}
+                href={action.href}
+                className="flex items-center gap-2 rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-brand hover:text-brand"
+              >
+                <Icon size={16} strokeWidth={2} />
+                {action.label}
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Inventory summary */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <StatCard label="Total Products" value={String(data.totalProducts)} icon={Package} />
@@ -171,26 +191,6 @@ export default async function DashboardPage() {
           <StatCard label="Net Cost Price" value={formatCurrency(data.netCostPrice)} icon={Coins} />
           <StatCard label="Net Discount Given" value={formatCurrency(data.netDiscount)} icon={BadgePercent} tone="warn" />
           <StatCard label="Profit" value={formatCurrency(data.netProfit)} icon={IndianRupee} tone="good" />
-        </div>
-      </div>
-
-      {/* Quick actions */}
-      <div className="mt-8">
-        <h2 className="mb-3 text-sm font-medium text-ink-muted">Quick actions</h2>
-        <div className="flex flex-wrap gap-2">
-          {quickActions.map((action) => {
-            const Icon = action.icon;
-            return (
-              <Link
-                key={action.href}
-                href={action.href}
-                className="flex items-center gap-2 rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-brand hover:text-brand"
-              >
-                <Icon size={16} strokeWidth={2} />
-                {action.label}
-              </Link>
-            );
-          })}
         </div>
       </div>
 
