@@ -30,6 +30,14 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
   ]);
   if (!product) notFound();
 
+  const hasBreakdown = [
+    product.materialCost,
+    product.labourCost,
+    product.transportCost,
+    product.packingCost,
+    product.otherCost,
+  ].some((v) => v !== null);
+
   const boundAction = updateProduct.bind(null, id);
   const componentOptionsForClient = componentOptions.map((c) => ({
     ...c,
@@ -54,7 +62,15 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
           description: product.description ?? undefined,
           imageUrl: product.imageUrl ?? undefined,
           minimumStock: product.minimumStock,
-          costPrice: product.costPrice?.toString(),
+          // Older products have only a single cost price — treat it as the base.
+          baseCostPrice: (product.baseCostPrice ?? (hasBreakdown ? null : product.costPrice))?.toString(),
+          extraCosts: {
+            materialCost: product.materialCost?.toString(),
+            labourCost: product.labourCost?.toString(),
+            transportCost: product.transportCost?.toString(),
+            packingCost: product.packingCost?.toString(),
+            otherCost: product.otherCost?.toString(),
+          },
           sellingPrice: product.sellingPrice?.toString(),
           notes: product.notes ?? undefined,
           bomRows: existingBom.map((r) => ({

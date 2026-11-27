@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { generateProductCode, generateSku } from "@/lib/id-generators";
 import { auth } from "@/lib/auth";
 import type { ActionState } from "@/lib/actions/categories";
+import { EXTRA_COST_FIELDS, computeFinalCost, toAmount } from "@/lib/product-cost";
 
 type ImportedProduct = {
   name: string;
@@ -53,6 +54,19 @@ function parseBillOfMaterials(formData: FormData, finishedProductId: string) {
   return rows;
 }
 
+/**
+ * Reads the base cost + optional extra costs from the form and works out the
+ * final total cost on the server (never trusting a client-sent total).
+ */
+function parseCosts(formData: FormData) {
+  const baseCostPrice = toAmount(formData.get("baseCostPrice"));
+  const extras = Object.fromEntries(
+    EXTRA_COST_FIELDS.map((f) => [f.key, toAmount(formData.get(f.key))])
+  ) as Record<(typeof EXTRA_COST_FIELDS)[number]["key"], number | null>;
+  const costPrice = computeFinalCost(baseCostPrice, Object.values(extras));
+  return { costPrice, baseCostPrice, ...extras };
+}
+
 export async function createProduct(
   _prevState: ActionState,
   formData: FormData
@@ -74,7 +88,7 @@ export async function createProduct(
   const imageUrl = String(formData.get("imageUrl") ?? "").trim();
   const minimumStockRaw = String(formData.get("minimumStock") ?? "").trim();
   const notes = String(formData.get("notes") ?? "").trim();
-  const costPrice = parseDecimal(formData.get("costPrice"));
+  const costs = parseCosts(formData);
   const sellingPrice = parseDecimal(formData.get("sellingPrice"));
 
   if (sku) {
@@ -98,7 +112,7 @@ export async function createProduct(
           imageUrl: imageUrl || null,
           currentStock: initialQuantity,
           minimumStock: minimumStockRaw ? Number(minimumStockRaw) : 0,
-          costPrice,
+          ...costs,
           sellingPrice,
           notes: notes || null,
         },
@@ -321,7 +335,7 @@ export async function updateProduct(
   const imageUrl = String(formData.get("imageUrl") ?? "").trim();
   const minimumStockRaw = String(formData.get("minimumStock") ?? "").trim();
   const notes = String(formData.get("notes") ?? "").trim();
-  const costPrice = parseDecimal(formData.get("costPrice"));
+  const costs = parseCosts(formData);
   const sellingPrice = parseDecimal(formData.get("sellingPrice"));
 
   if (sku) {
@@ -343,43 +357,10 @@ export async function updateProduct(
         description: description || null,
         imageUrl: imageUrl || null,
         minimumStock: minimumStockRaw ? Number(minimumStockRaw) : 0,
-        costPrice,
+        ...costs,
         sellingPrice,
         notes: notes || null,
       },
     });
 
-    // Replace the whole recipe with what was submitted — simpler and safer
-    // than diffing row-by-row, and this form isn't edited by more than one
-    // person at once.
-    await tx.productComponent.deleteMany({ where: { finishedProductId: id } });
-    if (bomRows.length > 0) {
-      await tx.productComponent.createMany({
-        data: bomRows.map((r) => ({
-          finishedProductId: id,
-          componentProductId: r.componentProductId,
-          quantity: r.quantity,
-        })),
-      });
-    }
-  });
-
-  revalidatePath("/products");
-  revalidatePath(`/products/${id}`);
-  revalidatePath("/");
-  redirect(`/products/${id}`);
-}
-
-export async function archiveProduct(id: string) {
-  "use server";
-  await prisma.product.update({ where: { id }, data: { status: "ARCHIVED" } });
-  revalidatePath("/products");
-  revalidatePath(`/products/${id}`);
-}
-
-export async function restoreProduct(id: string) {
-  "use server";
-  await prisma.product.update({ where: { id }, data: { status: "ACTIVE" } });
-  revalidatePath("/products");
-  revalidatePath(`/products/${id}`);
-}
+    // Replace the whole recipe with what was

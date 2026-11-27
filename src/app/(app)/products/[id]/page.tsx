@@ -8,6 +8,7 @@ import { formatCurrency } from "@/lib/utils";
 import { getStockStatus, STOCK_STATUS_LABEL, STOCK_STATUS_TONE } from "@/lib/stock-status";
 import { archiveProduct, restoreProduct } from "@/lib/actions/products";
 import { ProductAvatar } from "@/components/ui/product-avatar";
+import { EXTRA_COST_FIELDS } from "@/lib/product-cost";
 
 function typeLabel(type: string) {
   return type.toLowerCase().split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
@@ -30,6 +31,11 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
     },
   });
   if (!product) notFound();
+
+  const costBreakdown = EXTRA_COST_FIELDS.flatMap((f) => {
+    const v = product[f.key];
+    return v !== null ? [{ key: f.key, label: f.label, value: v.toString() }] : [];
+  });
 
   const status = getStockStatus(product.currentStock, product.minimumStock);
 
@@ -133,9 +139,25 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           <h2 className="mb-3 mt-6 text-[15px] font-medium text-ink">Pricing</h2>
           <dl className="flex flex-col gap-3 text-sm">
             <div className="flex items-center justify-between">
-              <dt className="text-ink-muted">Cost price</dt>
-              <dd className="text-ink">{product.costPrice ? formatCurrency(product.costPrice.toString()) : "—"}</dd>
+              <dt className="text-ink-muted">Cost price (final)</dt>
+              <dd className="font-medium text-ink">{product.costPrice ? formatCurrency(product.costPrice.toString()) : "—"}</dd>
             </div>
+            {costBreakdown.length > 0 && (
+              <div className="flex flex-col gap-2 rounded-md bg-surface-sunken px-3 py-2.5 text-xs">
+                {product.baseCostPrice && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-ink-muted">Base cost</span>
+                    <span className="text-ink">{formatCurrency(product.baseCostPrice.toString())}</span>
+                  </div>
+                )}
+                {costBreakdown.map((c) => (
+                  <div key={c.key} className="flex items-center justify-between">
+                    <span className="text-ink-muted">{c.label}</span>
+                    <span className="text-ink">{formatCurrency(c.value)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <dt className="text-ink-muted">Selling price</dt>
               <dd className="text-ink">{product.sellingPrice ? formatCurrency(product.sellingPrice.toString()) : "—"}</dd>

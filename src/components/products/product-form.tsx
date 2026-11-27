@@ -6,6 +6,7 @@ import { Field, TextInput, Select, Textarea, SubmitButton, SecondaryButton } fro
 import { ImageUpload } from "@/components/products/image-upload";
 import { BillOfMaterialsEditor } from "@/components/products/bill-of-materials-editor";
 import type { ActionState } from "@/lib/actions/categories";
+import { EXTRA_COST_FIELDS, computeFinalCost, toAmount, type ExtraCostKey } from "@/lib/product-cost";
 
 type Category = { id: string; name: string };
 type Artisan = { id: string; name: string; code: string };
@@ -33,7 +34,8 @@ export function ProductForm({
     description?: string;
     imageUrl?: string;
     minimumStock?: number;
-    costPrice?: string;
+    baseCostPrice?: string;
+    extraCosts?: Partial<Record<ExtraCostKey, string>>;
     sellingPrice?: string;
     notes?: string;
     bomRows?: { componentProductId: string; quantity: string }[];
@@ -42,8 +44,19 @@ export function ProductForm({
   const [state, formAction] = useActionState(action, undefined);
   const [imageUrl, setImageUrl] = useState(defaults?.imageUrl ?? "");
   const [productType, setProductType] = useState(defaults?.productType ?? "FINISHED_PRODUCT");
-  const [costPrice, setCostPrice] = useState(defaults?.costPrice ?? "");
+  const [costPrice, setCostPrice] = useState(defaults?.baseCostPrice ?? "");
   const [costPriceTouched, setCostPriceTouched] = useState(false);
+  const [extras, setExtras] = useState<Record<ExtraCostKey, string>>(() => ({
+    materialCost: defaults?.extraCosts?.materialCost ?? "",
+    labourCost: defaults?.extraCosts?.labourCost ?? "",
+    transportCost: defaults?.extraCosts?.transportCost ?? "",
+    packingCost: defaults?.extraCosts?.packingCost ?? "",
+    otherCost: defaults?.extraCosts?.otherCost ?? "",
+  }));
+  const finalCost = computeFinalCost(
+    toAmount(costPrice),
+    EXTRA_COST_FIELDS.map((f) => toAmount(extras[f.key]))
+  );
   const [bomTotal, setBomTotal] = useState<number | null>(null);
 
   // Bill of Materials tells us the recipe's total cost — keep Cost Price
@@ -157,19 +170,19 @@ export function ProductForm({
         <h2 className="mb-4 text-[15px] font-medium text-ink">Pricing</h2>
         <div className="grid gap-4 md:grid-cols-2">
           <Field
-            label="Cost price (₹)"
-            htmlFor="costPrice"
+            label="Base cost price (₹)"
+            htmlFor="baseCostPrice"
             hint={
               productType === "FINISHED_PRODUCT" && bomTotal !== null && bomTotal > 0
                 ? costPriceTouched
                   ? `Recipe cost is ₹${bomTotal.toFixed(2)} — click to use it`
-                  : "Auto-filled from the recipe below — edit anytime to override"
-                : undefined
+                  : "Auto-filled from the recipe above — edit anytime to override"
+                : "What the item itself costs, before the extra costs below"
             }
           >
             <TextInput
-              id="costPrice"
-              name="costPrice"
+              id="baseCostPrice"
+              name="baseCostPrice"
               type="number"
               step="0.01"
               min={0}
@@ -195,6 +208,35 @@ export function ProductForm({
           <Field label="Selling price (₹)" htmlFor="sellingPrice">
             <TextInput id="sellingPrice" name="sellingPrice" type="number" step="0.01" min={0} defaultValue={defaults?.sellingPrice} />
           </Field>
+        </div>
+
+        <div className="mt-6 border-t border-border pt-4">
+          <h3 className="text-sm font-medium text-ink">Additional costs (optional)</h3>
+          <p className="mb-3 text-xs text-ink-faint">
+            Add whatever applies — each one is added on top of the base cost to give the final cost price.
+          </p>
+          <div className="grid gap-4 md:grid-cols-3">
+            {EXTRA_COST_FIELDS.map((f) => (
+              <Field key={f.key} label={`${f.label} (₹)`} htmlFor={f.key}>
+                <TextInput
+                  id={f.key}
+                  name={f.key}
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={extras[f.key]}
+                  onChange={(e) => setExtras((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                  placeholder="0"
+                />
+              </Field>
+            ))}
+          </div>
+          <div className="mt-4 flex items-center justify-between rounded-md bg-surface-sunken px-4 py-3 text-sm">
+            <span className="font-medium text-ink">Final cost price</span>
+            <span className="text-[15px] font-medium text-ink">
+              {finalCost !== null ? `₹${finalCost.toFixed(2)}` : "—"}
+            </span>
+          </div>
         </div>
       </section>
 

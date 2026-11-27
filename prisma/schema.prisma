@@ -187,7 +187,14 @@ model Product {
   currentStock   Int          @default(0)
   minimumStock   Int          @default(0)
 
+    // costPrice is the FINAL total cost (base + the optional extras below).
   costPrice      Decimal?     @db.Decimal(10, 2)
+  baseCostPrice  Decimal?     @db.Decimal(10, 2)
+  materialCost   Decimal?     @db.Decimal(10, 2)
+  labourCost     Decimal?     @db.Decimal(10, 2)
+  transportCost  Decimal?     @db.Decimal(10, 2)
+  packingCost    Decimal?     @db.Decimal(10, 2)
+  otherCost      Decimal?     @db.Decimal(10, 2)
   sellingPrice   Decimal?     @db.Decimal(10, 2)
 
   notes          String?
