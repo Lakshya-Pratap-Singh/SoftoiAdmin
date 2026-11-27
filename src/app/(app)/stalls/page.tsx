@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SpreadsheetExportButtons } from "@/components/ui/spreadsheet-export-buttons";
+import { formatCurrency } from "@/lib/utils";
 
 const STATUS_TONE = {
   UPCOMING: "neutral",
@@ -18,6 +19,17 @@ export default async function StallsPage() {
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { orders: true } } },
   });
+
+  // Revenue per stall from COMPLETED orders only (same rule as the rest of the app).
+  const revenueRows = await prisma.order.groupBy({
+    by: ["stallId"],
+    where: { stallId: { not: null }, status: "COMPLETED" },
+    _sum: { total: true },
+    _count: { _all: true },
+  });
+  const revenueByStall = new Map(
+    revenueRows.map((r) => [r.stallId as string, { revenue: Number(r._sum.total ?? 0), orders: r._count._all }])
+  );
 
   return (
     <div>
@@ -40,6 +52,8 @@ export default async function StallsPage() {
                 Status: s.status,
                 Notes: s.notes ?? "",
                 "Order Count": s._count.orders,
+                "Completed Orders": revenueByStall.get(s.id)?.orders ?? 0,
+                Revenue: (revenueByStall.get(s.id)?.revenue ?? 0).toFixed(2),
                 "Created At": s.createdAt.toISOString(),
               }))}
             />
@@ -64,6 +78,7 @@ export default async function StallsPage() {
                 <th className="px-4 py-3 font-medium">Mall / Event</th>
                 <th className="px-4 py-3 font-medium">Dates</th>
                 <th className="px-4 py-3 font-medium">Orders</th>
+                <th className="px-4 py-3 font-medium">Revenue</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
@@ -72,7 +87,9 @@ export default async function StallsPage() {
               {stalls.map((s) => (
                 <tr key={s.id}>
                   <td className="px-4 py-3">
-                    <p className="font-medium text-ink">{s.name}</p>
+                    <Link href={`/stalls/${s.id}`} className="font-medium text-ink hover:text-brand">
+                      {s.name}
+                    </Link>
                     <p className="text-xs text-ink-faint">{s.stallCode}</p>
                   </td>
                   <td className="px-4 py-3 text-ink-muted">
@@ -83,6 +100,7 @@ export default async function StallsPage() {
                     {s.endDate ? ` – ${s.endDate.toLocaleDateString("en-IN", { dateStyle: "medium" })}` : ""}
                   </td>
                   <td className="px-4 py-3 text-ink-muted">{s._count.orders}</td>
+                  <td className="px-4 py-3 text-ink-muted">{formatCurrency(revenueByStall.get(s.id)?.revenue ?? 0)}</td>
                   <td className="px-4 py-3">
                     <StatusBadge label={s.status} tone={STATUS_TONE[s.status]} />
                   </td>
