@@ -43,7 +43,12 @@ export default async function StallDetailPage({ params }: { params: Promise<{ id
           productNameSnapshot: true,
           quantity: true,
           total: true,
-          product: { select: { costPrice: true } },
+          product: {
+            select: {
+              costPrice: true,
+              artisan: { select: { id: true, name: true, code: true } },
+            },
+          },
         },
       },
     },
@@ -86,6 +91,32 @@ export default async function StallDetailPage({ params }: { params: Promise<{ id
     byMethod.set(key, cur);
   }
   const methodRows = [...byMethod.entries()].sort((a, b) => b[1].total - a[1].total);
+
+  // Artisan-wise revenue. Order-level discounts aren't stored on items, so each order's
+  // discount is shared across its lines in proportion to line value. That way the artisan
+  // revenues add up to the stall's Revenue figure above.
+  const byArtisan = new Map<
+    string,
+    { id: string | null; name: string; code: string | null; units: number; revenue: number; products: Set<string> }
+  >();
+  for (const o of completed) {
+    const subtotal = Number(o.subtotal);
+    const orderDiscount = Number(o.discount);
+    for (const i of o.items) {
+      const lineTotal = Number(i.total);
+      const share = subtotal > 0 ? (lineTotal / subtotal) * orderDiscount : 0;
+      const a = i.product?.artisan;
+      const key = a?.id ?? "UNASSIGNED";
+      const cur =
+        byArtisan.get(key) ??
+        { id: a?.id ?? null, name: a?.name ?? "No artisan assigned", code: a?.code ?? null, units: 0, revenue: 0, products: new Set<string>() };
+      cur.units += i.quantity;
+      cur.revenue += lineTotal - share;
+      cur.products.add(i.productId ?? i.productNameSnapshot);
+      byArtisan.set(key, cur);
+    }
+  }
+  const artisanRows = [...byArtisan.values()].sort((a, b) => b.revenue - a.revenue);
 
   // Top products
   const byProduct = new Map<string, { name: string; units: number; sales: number }>();
@@ -225,6 +256,43 @@ export default async function StallDetailPage({ params }: { params: Promise<{ id
                 </table>
               </div>
             </section>
+          </div>
+
+          <h2 className="mb-3 text-[15px] font-medium text-ink">Artisan-wise Revenue</h2>
+          <div className="mb-6 overflow-x-auto rounded-lg border border-border bg-surface">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-surface-sunken text-xs text-ink-muted">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Artisan</th>
+                  <th className="px-4 py-3 font-medium">Products</th>
+                  <th className="px-4 py-3 font-medium">Units Sold</th>
+                  <th className="px-4 py-3 font-medium">Share</th>
+                  <th className="px-4 py-3 font-medium text-right">Revenue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {artisanRows.map((a) => (
+                  <tr key={a.id ?? "unassigned"}>
+                    <td className="px-4 py-3">
+                      {a.id ? (
+                        <Link href={`/artisans/${a.id}`} className="font-medium text-ink hover:text-brand">
+                          {a.name}
+                        </Link>
+                      ) : (
+                        <span className="font-medium text-ink-muted">{a.name}</span>
+                      )}
+                      {a.code && <span className="ml-2 text-xs text-ink-faint">{a.code}</span>}
+                    </td>
+                    <td className="px-4 py-3 text-ink-muted">{a.products.size}</td>
+                    <td className="px-4 py-3 text-ink-muted">{a.units}</td>
+                    <td className="px-4 py-3 text-ink-muted">
+                      {revenue > 0 ? `${((a.revenue / revenue) * 100).toFixed(1)}%` : "—"}
+                    </td>
+                    <td className="px-4 py-3 text-right font-medium text-ink">{formatCurrency(a.revenue)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
 
           <h2 className="mb-3 text-[15px] font-medium text-ink">Products Sold at this Stall</h2>
