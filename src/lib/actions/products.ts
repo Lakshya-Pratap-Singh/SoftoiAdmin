@@ -343,7 +343,6 @@ export async function updateProduct(
     if (existingSku) return { error: `SKU "${sku}" is already in use.` };
   }
   const finalSku = sku || (await generateSku());
-  const bomRows = parseBillOfMaterials(formData, id);
 
   await prisma.$transaction(async (tx) => {
     await tx.product.update({
@@ -363,4 +362,45 @@ export async function updateProduct(
       },
     });
 
-    // Replace the whole recipe with what was
+    // Replace the whole recipe with the submitted Bill of Materials.
+    await tx.productComponent.deleteMany({
+      where: { finishedProductId: id },
+    });
+
+    const bomRows = parseBillOfMaterials(formData, id);
+    if (bomRows.length > 0) {
+      await tx.productComponent.createMany({
+        data: bomRows.map((row) => ({
+          finishedProductId: id,
+          componentProductId: row.componentProductId,
+          quantity: row.quantity,
+        })),
+      });
+    }
+  });
+
+  revalidatePath("/products");
+  revalidatePath(`/products/${id}`);
+  revalidatePath("/");
+  redirect(`/products/${id}`);
+}
+
+export async function archiveProduct(id: string) {
+  "use server";
+  await prisma.product.update({
+    where: { id },
+    data: { status: "ARCHIVED" },
+  });
+  revalidatePath("/products");
+  revalidatePath(`/products/${id}`);
+}
+
+export async function restoreProduct(id: string) {
+  "use server";
+  await prisma.product.update({
+    where: { id },
+    data: { status: "ACTIVE" },
+  });
+  revalidatePath("/products");
+  revalidatePath(`/products/${id}`);
+}
