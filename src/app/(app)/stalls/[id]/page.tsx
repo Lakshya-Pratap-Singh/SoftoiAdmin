@@ -274,13 +274,12 @@ export default async function StallDetailPage({ params }: { params: Promise<{ id
                 {artisanRows.map((a) => (
                   <tr key={a.id ?? "unassigned"}>
                     <td className="px-4 py-3">
-                      {a.id ? (
-                        <Link href={`/artisans/${a.id}`} className="font-medium text-ink hover:text-brand">
-                          {a.name}
-                        </Link>
-                      ) : (
-                        <span className="font-medium text-ink-muted">{a.name}</span>
-                      )}
+                      <Link
+                        href={`/stalls/${stall.id}/artisans/${a.id ?? "unassigned"}`}
+                        className="font-medium text-ink hover:text-brand"
+                      >
+                        {a.name}
+                      </Link>
                       {a.code && <span className="ml-2 text-xs text-ink-faint">{a.code}</span>}
                     </td>
                     <td className="px-4 py-3 text-ink-muted">{a.products.size}</td>
