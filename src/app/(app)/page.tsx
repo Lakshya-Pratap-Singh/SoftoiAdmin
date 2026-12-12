@@ -30,9 +30,10 @@ async function getDashboardData() {
     stockAgg,
     products,
     recentMovements,
-    todaysOrders,
+    todaysOrdersAgg,
     completedOrdersAgg,
-    completedOrderItems,
+    itemDiscountAgg,
+    completedOrderCostRows,
   ] = await Promise.all([
     prisma.product.count({ where: { status: "ACTIVE" } }),
     prisma.product.aggregate({
@@ -44,7 +45,6 @@ async function getDashboardData() {
       select: {
         id: true,
         name: true,
-        imageUrl: true,
         currentStock: true,
         minimumStock: true,
         costPrice: true,
@@ -55,25 +55,26 @@ async function getDashboardData() {
       orderBy: { movementDate: "desc" },
       include: { product: { select: { name: true } } },
     }),
-    prisma.order.findMany({
+    prisma.order.aggregate({
       where: { orderDate: { gte: startOfToday }, status: "COMPLETED" },
-      select: { id: true, total: true },
+      _sum: { total: true },
+      _count: { _all: true },
     }),
-    // Order-level totals: total is what was actually charged, discount
-    // here is only the extra order-wide discount (line-level discounts
-    // are already netted into each item's total, so they're pulled
-    // separately below).
     prisma.order.aggregate({
       where: { status: "COMPLETED" },
       _sum: { total: true, discount: true },
     }),
-    // Cost price isn't snapshotted per order line, so profit uses each
-    // product's current cost price as an approximation — same convention
-    // the Inventory Value tile above already uses.
-    prisma.orderItem.findMany({
+    prisma.orderItem.aggregate({
       where: { order: { status: "COMPLETED" } },
-      select: { quantity: true, discount: true, product: { select: { costPrice: true } } },
+      _sum: { discount: true },
     }),
+    prisma.$queryRaw<Array<{ totalCost: unknown }>>`
+      SELECT COALESCE(SUM(oi."quantity" * COALESCE(p."costPrice", 0)), 0) AS "totalCost"
+      FROM "order_items" AS oi
+      INNER JOIN "orders" AS o ON o."id" = oi."orderId"
+      LEFT JOIN "products" AS p ON p."id" = oi."productId"
+      WHERE o."status" = 'COMPLETED'
+    `,
   ]);
 
   const lowStock = products.filter(
@@ -85,17 +86,15 @@ async function getDashboardData() {
     return sum + Number(p.costPrice) * p.currentStock;
   }, 0);
 
-  const todaysSales = todaysOrders.reduce((sum, o) => sum + Number(o.total), 0);
+  const todaysSales = Number(todaysOrdersAgg._sum.total ?? 0);
+  const todaysOrdersCount = todaysOrdersAgg._count._all;
 
   const netSales = Number(completedOrdersAgg._sum.total ?? 0);
   const orderLevelDiscount = Number(completedOrdersAgg._sum.discount ?? 0);
-  const itemLevelDiscount = completedOrderItems.reduce((sum, i) => sum + Number(i.discount), 0);
+  const itemLevelDiscount = Number(itemDiscountAgg._sum.discount ?? 0);
   const netDiscount = orderLevelDiscount + itemLevelDiscount;
-  const costOfGoodsSold = completedOrderItems.reduce(
-    (sum, i) => sum + i.quantity * Number(i.product?.costPrice ?? 0),
-    0
-  );
-  const netProfit = netSales - costOfGoodsSold;
+  const netCostPrice = Number(completedOrderCostRows[0]?.totalCost ?? 0);
+  const netProfit = netSales - netCostPrice;
 
   return {
     totalProducts,
@@ -107,11 +106,11 @@ async function getDashboardData() {
       .sort((a, b) => a.currentStock - b.currentStock)
       .slice(0, 5),
     recentMovements,
-    todaysOrdersCount: todaysOrders.length,
+    todaysOrdersCount,
     todaysSales,
     netSales,
     netDiscount,
-    netCostPrice: costOfGoodsSold,
+    netCostPrice,
     netProfit,
   };
 }
