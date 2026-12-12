@@ -86,7 +86,8 @@ export default async function ProductsPage({
             <SpreadsheetExportButtons
               filename="products"
               getRows={() => getProductExportRows({ q, category, type, stockStatus, status })}
-            />            <Link
+            />
+            <Link
               href="/products/new"
               className="flex items-center gap-2 rounded-md bg-brand px-4 py-2.5 text-sm font-medium text-white hover:opacity-90"
             >
