@@ -23,6 +23,8 @@ export function AppShell({
   // preference, so localStorage is enough (no need to persist server-side).
   useEffect(() => {
     const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    // Restore the saved client-only preference after hydration to avoid an SSR mismatch.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (stored === "true") setCollapsed(true);
   }, []);
 
