@@ -9,6 +9,8 @@ import { getStockStatus, STOCK_STATUS_LABEL, STOCK_STATUS_TONE } from "@/lib/sto
 import { ProductImport } from "@/components/products/product-import";
 import { SpreadsheetExportButtons } from "@/components/ui/spreadsheet-export-buttons";
 import { ProductAvatar } from "@/components/ui/product-avatar";
+import { Pagination } from "@/components/ui/pagination";
+import { getProductExportRows } from "@/lib/actions/product-export";
 
 // Raises the serverless function time limit on Vercel for actions invoked
 // from this page (like product import) past the platform default, as a
@@ -35,37 +37,44 @@ export default async function ProductsPage({
     type?: string;
     stockStatus?: string;
     status?: string;
+    page?: string;
   }>;
 }) {
-  const { q, category, type, stockStatus, status } = await searchParams;
-
-  const [products, categories, productSkus] = await Promise.all([
-    prisma.product.findMany({
-      where: {
-        status: status === "ARCHIVED" ? "ARCHIVED" : status === "ALL" ? undefined : "ACTIVE",
-        ...(category ? { categoryId: category } : {}),
-        ...(type ? { productType: type as never } : {}),
-        ...(q
-          ? {
-              OR: [
-                { name: { contains: q, mode: "insensitive" } },
-                { sku: { contains: q, mode: "insensitive" } },
-                { productCode: { contains: q, mode: "insensitive" } },
-              ],
-            }
-          : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      include: { category: { select: { name: true } } },
-    }),
-    prisma.category.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } }),
-    prisma.product.findMany({ where: { sku: { not: null } }, select: { sku: true } }),
+  const params = await searchParams;
+  const { q, category, type, stockStatus, status } = params;
+  const pageSize = 50;
+  const requestedPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const where = {
+    status: status === "ARCHIVED" ? "ARCHIVED" as const : status === "ALL" ? undefined : "ACTIVE" as const,
+    ...(category ? { categoryId: category } : {}),
+    ...(type && PRODUCT_TYPES.includes(type as (typeof PRODUCT_TYPES)[number]) ? { productType: type as (typeof PRODUCT_TYPES)[number] } : {}),
+    ...(q?.trim() ? { OR: [
+      { name: { contains: q.trim(), mode: "insensitive" as const } },
+      { sku: { contains: q.trim(), mode: "insensitive" as const } },
+      { productCode: { contains: q.trim(), mode: "insensitive" as const } },
+    ] } : {}),
+  };
+  const stockIds = stockStatus === "OUT_OF_STOCK"
+    ? await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM products WHERE "currentStock" = 0`
+    : stockStatus === "LOW_STOCK"
+      ? await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM products WHERE "currentStock" > 0 AND "currentStock" <= "minimumStock"`
+      : stockStatus === "IN_STOCK"
+        ? await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM products WHERE "currentStock" > "minimumStock"`
+        : null;
+  const filteredWhere = { ...where, ...(stockIds ? { id: { in: stockIds.map((row) => row.id) } } : {}) };
+  const [totalCount, categories] = await Promise.all([
+    prisma.product.count({ where: filteredWhere }),
+    prisma.category.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
-
-  const filtered = stockStatus
-    ? products.filter((p) => getStockStatus(p.currentStock, p.minimumStock) === stockStatus)
-    : products;
-
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const products = totalCount === 0 ? [] : await prisma.product.findMany({
+    where: filteredWhere,
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+    include: { category: { select: { name: true } } },
+  });
   return (
     <div>
       <PageHeader
@@ -73,34 +82,11 @@ export default async function ProductsPage({
         description="Add, edit, search, and organize every product Softoi sells."
         actions={
           <>
-            <ProductImport
-              categories={categories.map((category) => ({ id: category.id, name: category.name }))}
-              existingSkus={productSkus.flatMap((product) => (product.sku ? [product.sku] : []))}
-            />
+            <ProductImport categories={categories.map((category) => ({ id: category.id, name: category.name }))} />
             <SpreadsheetExportButtons
               filename="products"
-              rows={filtered.map((product) => ({
-                "Product ID (PK)": product.id,
-                "Product Code": product.productCode,
-                "Product Name": product.name,
-                SKU: product.sku ?? "",
-                "Category ID (FK)": product.categoryId ?? "",
-                Category: product.category?.name ?? "",
-                "Artisan ID (FK)": product.artisanId ?? "",
-                "Product Type": typeLabel(product.productType),
-                Description: product.description ?? "",
-                "Cost Price": product.costPrice?.toString() ?? "",
-                "Selling Price": product.sellingPrice?.toString() ?? "",
-                "Current Stock": product.currentStock,
-                "Minimum Stock": product.minimumStock,
-                "Stock Status": STOCK_STATUS_LABEL[getStockStatus(product.currentStock, product.minimumStock)],
-                Status: product.status === "ACTIVE" ? "Active" : "Archived",
-                Notes: product.notes ?? "",
-                "Image URL": product.imageUrl ?? "",
-                "Created At": product.createdAt.toISOString().slice(0, 10),
-              }))}
-            />
-            <Link
+              getRows={() => getProductExportRows({ q, category, type, stockStatus, status })}
+            />            <Link
               href="/products/new"
               className="flex items-center gap-2 rounded-md bg-brand px-4 py-2.5 text-sm font-medium text-white hover:opacity-90"
             >
@@ -169,7 +155,7 @@ export default async function ProductsPage({
         </button>
       </form>
 
-      {filtered.length === 0 ? (
+      {products.length === 0 ? (
         <EmptyState
           icon={Package}
           title="No products found"
@@ -191,7 +177,7 @@ export default async function ProductsPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.map((p) => {
+              {products.map((p) => {
                 const stockStatusValue = getStockStatus(p.currentStock, p.minimumStock);
                 return (
                   <tr key={p.id}>
@@ -227,6 +213,7 @@ export default async function ProductsPage({
           </table>
         </div>
       )}
+      <Pagination basePath="/products" searchParams={params} page={page} totalPages={totalPages} totalCount={totalCount} pageSize={pageSize} />
     </div>
   );
 }
