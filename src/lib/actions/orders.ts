@@ -59,11 +59,20 @@ export async function createOrder(
           });
           const productMap = new Map(products.map((p) => [p.id, p]));
 
-          // Validate stock for every line before making any changes
+          // Validate the total requested quantity per product. A cart can
+          // contain the same product on multiple lines, so checking each line
+          // independently can otherwise allow an oversell.
+          const requestedByProduct = new Map<string, number>();
           for (const item of items) {
-            const product = productMap.get(item.productId);
-            if (!product) throw new Error(`Product not found.`);
-            if (!allowNegative && item.quantity > product.currentStock) {
+            requestedByProduct.set(
+              item.productId,
+              (requestedByProduct.get(item.productId) ?? 0) + item.quantity
+            );
+          }
+          for (const [productId, requestedQuantity] of requestedByProduct) {
+            const product = productMap.get(productId);
+            if (!product) throw new Error("Product not found.");
+            if (!allowNegative && requestedQuantity > product.currentStock) {
               throw new Error(`Insufficient stock for ${product.name}.`);
             }
           }
@@ -124,10 +133,16 @@ export async function createOrder(
             };
           });
 
+          // Preserve one ledger entry per cart line while calculating a
+          // continuous before/after stock sequence for repeated products.
+          const runningStock = new Map(
+            products.map((product) => [product.id, product.currentStock])
+          );
           const stockMovementRows = items.map((item) => {
             const product = productMap.get(item.productId)!;
-            const previousQuantity = product.currentStock;
+            const previousQuantity = runningStock.get(product.id)!;
             const newQuantity = previousQuantity - item.quantity;
+            runningStock.set(product.id, newQuantity);
             return {
               productId: product.id,
               movementType: "POS_SALE" as const,
@@ -140,15 +155,17 @@ export async function createOrder(
             };
           });
 
+          const stockUpdates = [...runningStock].map(([productId, newQuantity]) =>
+            tx.product.update({
+              where: { id: productId },
+              data: { currentStock: newQuantity },
+            })
+          );
+
           await Promise.all([
             tx.orderItem.createMany({ data: orderItemRows }),
             tx.stockMovement.createMany({ data: stockMovementRows }),
-            ...stockMovementRows.map((row) =>
-              tx.product.update({
-                where: { id: row.productId },
-                data: { currentStock: row.newQuantity },
-              })
-            ),
+            ...stockUpdates,
           ]);
 
           return createdOrder;
