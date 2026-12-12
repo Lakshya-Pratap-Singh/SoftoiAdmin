@@ -228,34 +228,39 @@ export async function cancelOrder(id: string) {
     });
     if (!order || order.status !== "COMPLETED") return;
 
-    await tx.order.update({ where: { id }, data: { status: "CANCELLED" } });
-
-    for (const item of order.items) {
-      if (!item.productId) continue;
-      const product = await tx.product.findUnique({ where: { id: item.productId } });
-      if (!product) continue;
-
-      const previousQuantity = product.currentStock;
+    const productIds = [...new Set(
+      order.items.flatMap((item) => item.productId ? [item.productId] : [])
+    )];
+    const products = await tx.product.findMany({
+      where: { id: { in: productIds } },
+      select: { id: true, currentStock: true },
+    });
+    const runningStock = new Map(products.map((product) => [product.id, product.currentStock]));
+    const movementRows = order.items.flatMap((item) => {
+      if (!item.productId) return [];
+      const previousQuantity = runningStock.get(item.productId);
+      if (previousQuantity === undefined) return [];
       const newQuantity = previousQuantity + item.quantity;
+      runningStock.set(item.productId, newQuantity);
+      return [{
+        productId: item.productId,
+        movementType: "STOCK_RESTORATION" as const,
+        quantity: item.quantity,
+        previousQuantity,
+        newQuantity,
+        reason: "Order cancelled",
+        referenceType: "ORDER",
+        referenceId: order.id,
+      }];
+    });
 
-      await tx.product.update({
-        where: { id: product.id },
-        data: { currentStock: newQuantity },
-      });
-
-      await tx.stockMovement.create({
-        data: {
-          productId: product.id,
-          movementType: "STOCK_RESTORATION",
-          quantity: item.quantity,
-          previousQuantity,
-          newQuantity,
-          reason: "Order cancelled",
-          referenceType: "ORDER",
-          referenceId: order.id,
-        },
-      });
-    }
+    await Promise.all([
+      tx.order.update({ where: { id }, data: { status: "CANCELLED" } }),
+      tx.stockMovement.createMany({ data: movementRows }),
+      ...[...runningStock].map(([productId, currentStock]) =>
+        tx.product.update({ where: { id: productId }, data: { currentStock } })
+      ),
+    ]);
   });
 
   revalidatePath("/orders");
