@@ -10,14 +10,6 @@ import { ProductAvatar } from "@/components/ui/product-avatar";
 import { Pagination } from "@/components/ui/pagination";
 import { getInventoryExportRows } from "@/lib/actions/product-export";
 
-function typeLabel(type: string) {
-  return type
-    .toLowerCase()
-    .split("_")
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join(" ");
-}
-
 export default async function InventoryPage({
   searchParams,
 }: {
@@ -53,7 +45,7 @@ export default async function InventoryPage({
       <PageHeader
         title="Inventory"
         description="A central view of current stock across every product."
-        actions={<SpreadsheetExportButtons filename="inventory" getRows={() => getInventoryExportRows(q)} />}
+        actions={<SpreadsheetExportButtons filename="inventory" getRows={getInventoryExportRows.bind(null, q)} />}
       />
 
       <form className="mb-4">
