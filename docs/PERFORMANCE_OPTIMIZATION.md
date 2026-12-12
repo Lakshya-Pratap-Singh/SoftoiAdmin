@@ -1,0 +1,62 @@
+# Softoi Admin performance optimization
+
+This change set is isolated on `performance/softoi-admin-optimization`. It does not modify `main`.
+
+## Changes in this branch
+
+### Dashboard query efficiency
+- Today's completed sales are now fetched with a PostgreSQL aggregate instead of loading every order from today into Node.js.
+- Today's order count is returned by the same aggregate.
+- Item-level discounts are summed by Prisma rather than transferring every completed order item.
+- Cost of goods sold is calculated in PostgreSQL with a join and SUM instead of transferring all historical order items and product cost fields to the application.
+- Removed the unused product image URL from the dashboard product query.
+
+The profit calculation intentionally retains the existing convention: historical order cost uses the product's current `costPrice`, because the order item schema does not snapshot cost at sale time. This is an approximation, not historical COGS.
+
+### POS cart stock correctness and write efficiency
+- Stock validation now totals requested quantities by product. Repeated lines for the same product can no longer independently pass validation when their combined quantity exceeds available stock.
+- Stock movement rows retain one row per cart line and use a continuous before/after stock sequence.
+- Product stock is updated once per unique product rather than once per cart line.
+
+### Order cancellation efficiency
+- Product stock is loaded in one query instead of one query per order item.
+- Stock restoration ledger rows are created with `createMany`.
+- Product stock is updated once per unique product while preserving a continuous stock movement history, including repeated product lines.
+
+## Compatibility and safety
+
+- Existing database schema and records are unchanged.
+- No migration, database reset, destructive operation, or production deployment is included.
+- Existing order totals, discount conventions, stock movement reasons and reference IDs are preserved.
+- The dashboard's COGS query uses the mapped PostgreSQL table names `order_items`, `orders`, and `products`, and the existing camel-case column names.
+
+## Verification plan
+
+Run these checks from the repository root:
+
+```bash
+npm ci
+npx prisma generate
+npm run lint
+npx tsc --noEmit
+npm test
+npm run build
+```
+
+Run the following functional checks against a staging database (never production test data):
+
+1. Dashboard: compare today's sales, today's order count, all-time net sales, discounts, net cost and profit against the pre-change dashboard for the same database snapshot.
+2. POS: sell two separate cart lines for the same product where their combined quantity is within stock. Confirm both order lines and two sequential stock movement entries are created and stock is reduced by the combined quantity.
+3. POS rejection: repeat with combined quantity greater than available stock. Confirm the sale is rejected and no order, order items, stock movements or stock changes are committed.
+4. POS rollback: simulate a database failure during the transaction and confirm all related writes roll back.
+5. Cancellation: cancel an order containing repeated product lines. Confirm stock is restored by the combined quantity and each order line has a corresponding restoration ledger entry with continuous previous/new quantities.
+6. Regression: exercise single-line POS sales, discounts, zero-cost products, products without an assigned product relation, and cancellation of an already-cancelled order.
+7. Performance: compare query count, database execution time, Vercel function duration and response latency over the same data volume. Record p50/p95 over repeated requests.
+
+## Follow-up optimization candidates
+
+These require separate design and regression work to preserve existing export/import semantics:
+- Server-side pagination for Products and Inventory. Current exports contain the full filtered dataset, so pagination must be paired with a server-side export endpoint rather than silently exporting only the visible page.
+- Query/index review using Neon query insights and PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)`.
+- Safe atomic stock updates under concurrent POS and inventory operations, with transaction isolation/retry handling.
+- Historical cost snapshots on order items if accurate historical gross profit is required. This would require a reviewed schema migration and a backfill policy.
