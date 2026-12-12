@@ -168,7 +168,7 @@ export async function importProducts(rows: ImportedProduct[]): Promise<ImportRes
   const categoryByName = new Map(categories.map((category) => [normalizedName(category.name), category.id]));
   const requestedSkus = rows.map((row) => row.sku.trim()).filter(Boolean);
   const existing = requestedSkus.length
-    ? await prisma.product.findMany({ where: { sku: { in: requestedSkus } }, select: { sku: true } })
+    ? await prisma.product.findMany({ where: { sku: { in: requestedSkus, mode: "insensitive" } }, select: { sku: true } })
     : [];
   const existingSkus = new Set(existing.map((product) => normalizedName(product.sku ?? "")));
   const seenSkus = new Set<string>();
