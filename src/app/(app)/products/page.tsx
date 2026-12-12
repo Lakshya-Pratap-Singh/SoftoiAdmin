@@ -85,7 +85,7 @@ export default async function ProductsPage({
             <ProductImport categories={categories.map((category) => ({ id: category.id, name: category.name }))} />
             <SpreadsheetExportButtons
               filename="products"
-              getRows={() => getProductExportRows({ q, category, type, stockStatus, status })}
+              getRows={getProductExportRows.bind(null, { q, category, type, stockStatus, status })}
             />
             <Link
               href="/products/new"
