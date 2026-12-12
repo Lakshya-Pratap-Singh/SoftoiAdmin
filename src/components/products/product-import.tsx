@@ -40,9 +40,9 @@ type Category = { id: string; name: string };
 const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
 const toText = (value: unknown) => (value == null ? "" : String(value).trim());
 
-function validateRows(values: Record<string, unknown>[], categories: Category[], existingSkus: string[]): ImportRow[] {
+function validateRows(values: Record<string, unknown>[], categories: Category[]): ImportRow[] {
   const categoryNames = new Set(categories.map((category) => normalize(category.name)));
-  const seenSkus = new Set(existingSkus.map(normalize));
+  const seenSkus = new Set<string>();
   const permittedTypes = new Set(["FINISHED_PRODUCT", "RAW_MATERIAL", "COMPONENT"]);
 
   return values
@@ -84,7 +84,7 @@ function validateRows(values: Record<string, unknown>[], categories: Category[],
     .filter((row): row is ImportRow => row !== null);
 }
 
-export function ProductImport({ categories, existingSkus }: { categories: Category[]; existingSkus: string[] }) {
+export function ProductImport({ categories }: { categories: Category[] }) {
   const [open, setOpen] = useState(false);
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<ImportRow[]>([]);
@@ -128,7 +128,7 @@ export function ProductImport({ categories, existingSkus }: { categories: Catego
         setFileError(`Missing required column${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}. Download the template to start.`);
         return;
       }
-      setRows(validateRows(parsed, categories, existingSkus));
+      setRows(validateRows(parsed, categories));
     } catch {
       setFileError("This file could not be read. Please choose a valid CSV or XLSX file.");
     }
