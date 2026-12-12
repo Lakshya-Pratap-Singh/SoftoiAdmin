@@ -56,7 +56,7 @@ Run the following functional checks against a staging database (never production
 ## Follow-up optimization candidates
 
 These require separate design and regression work to preserve existing export/import semantics:
-- Server-side pagination for Products and Inventory. Current exports contain the full filtered dataset, so pagination must be paired with a server-side export endpoint rather than silently exporting only the visible page.
+- Server-side pagination for Products and Inventory, plus on-demand full-filtered server-side exports, is now implemented on this branch. Complete staging verification before merging.
 - Query/index review using Neon query insights and PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)`.
 - Safe atomic stock updates under concurrent POS and inventory operations, with transaction isolation/retry handling.
 - Historical cost snapshots on order items if accurate historical gross profit is required. This would require a reviewed schema migration and a backfill policy.
