@@ -52,18 +52,20 @@ async function getDashboardData() {
       FROM "products"
       WHERE "status" = 'ACTIVE'
     `,
-    prisma.product.findMany({
-      where: {
-        status: "ACTIVE",
-        currentStock: { gt: 0 },
-        // The SQL aggregate above counts low-stock rows; this small query
-        // fetches only the five rows displayed on the dashboard.
-        NOT: undefined,
-      },
-      select: { id: true, name: true, currentStock: true, minimumStock: true },
-      orderBy: [{ currentStock: "asc" }, { name: "asc" }],
-      take: 5,
-    }).then((rows) => rows.filter((p) => p.currentStock <= p.minimumStock)),
+    prisma.$queryRaw<Array<{
+      id: string;
+      name: string;
+      currentStock: number;
+      minimumStock: number;
+    }>>`
+      SELECT id, name, "currentStock", "minimumStock"
+      FROM "products"
+      WHERE "status" = 'ACTIVE'
+        AND "currentStock" > 0
+        AND "currentStock" <= "minimumStock"
+      ORDER BY "currentStock" ASC, name ASC
+      LIMIT 5
+    `,
     prisma.stockMovement.findMany({
       take: 6,
       orderBy: { movementDate: "desc" },
@@ -108,7 +110,7 @@ async function getDashboardData() {
     lowStockCount: productStats?.lowStockCount ?? 0,
     outOfStockCount: productStats?.outOfStockCount ?? 0,
     inventoryValue: productStats?.inventoryValue ?? 0,
-    lowStockProducts: lowStockProducts.filter((p) => p.currentStock <= p.minimumStock),
+    lowStockProducts,
     recentMovements,
     todaysOrdersCount,
     todaysSales,
