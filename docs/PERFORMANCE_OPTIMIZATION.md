@@ -36,6 +36,12 @@ The profit calculation intentionally retains the existing convention: historical
 - Stock movement rows retain one row per cart line and use a continuous before/after stock sequence.
 - Product stock is updated once per unique product rather than once per cart line.
 
+### POS product catalogue efficiency
+- Initial POS rendering now fetches only the first 24 active products rather than the entire catalogue.
+- Product search across name, SKU, and product code, plus category browsing, is performed by an authenticated server action with database-side filters and a narrow select.
+- Additional results are fetched 24 at a time through an explicit Load more control; request-version checks prevent stale search responses from being appended after the user changes filters.
+- The POS cart, discounts, payment selection, stall selection, and checkout behavior remain client-side and unchanged.
+
 ### Order cancellation efficiency
 - Product stock is loaded in one query instead of one query per order item.
 - Stock restoration ledger rows are created with `createMany`.
