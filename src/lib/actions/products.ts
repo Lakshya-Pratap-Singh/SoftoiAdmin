@@ -76,8 +76,8 @@ export async function createProduct(
   const initialQuantity = Number(initialQuantityRaw);
 
   if (!name) return { error: "Product name is required." };
-  if (!initialQuantityRaw || !Number.isFinite(initialQuantity) || initialQuantity < 0) {
-    return { error: "Initial quantity must be a number of 0 or more." };
+  if (!initialQuantityRaw || !Number.isSafeInteger(initialQuantity) || initialQuantity < 0) {
+    return { error: "Initial quantity must be a whole number of 0 or more." };
   }
 
   const sku = String(formData.get("sku") ?? "").trim();
@@ -87,6 +87,10 @@ export async function createProduct(
   const description = String(formData.get("description") ?? "").trim();
   const imageUrl = String(formData.get("imageUrl") ?? "").trim();
   const minimumStockRaw = String(formData.get("minimumStock") ?? "").trim();
+  const minimumStock = minimumStockRaw ? Number(minimumStockRaw) : 0;
+  if (!Number.isSafeInteger(minimumStock) || minimumStock < 0) {
+    return { error: "Minimum stock must be a whole number of 0 or more." };
+  }
   const notes = String(formData.get("notes") ?? "").trim();
   const costs = parseCosts(formData);
   const sellingPrice = parseDecimal(formData.get("sellingPrice"));
@@ -111,7 +115,7 @@ export async function createProduct(
           description: description || null,
           imageUrl: imageUrl || null,
           currentStock: initialQuantity,
-          minimumStock: minimumStockRaw ? Number(minimumStockRaw) : 0,
+          minimumStock,
           ...costs,
           sellingPrice,
           notes: notes || null,
@@ -247,59 +251,61 @@ export async function importProducts(rows: ImportedProduct[]): Promise<ImportRes
   let imported = 0;
 
   try {
-    // One count() call for the whole batch — codes are then assigned
-    // sequentially in memory rather than re-querying per row.
-    const startCount = await prisma.product.count();
-    const codedRows = prepared.map((row, i) => ({
-      ...row,
-      productCode: `SOF-${String(startCount + i + 1).padStart(4, "0")}`,
-    }));
+    const createdProducts = await prisma.$transaction(async (tx) => {
+      // One count() call for the whole batch — codes are assigned in memory.
+      const startCount = await tx.product.count();
+      const codedRows = prepared.map((row, i) => ({
+        ...row,
+        productCode: `SOF-${String(startCount + i + 1).padStart(4, "0")}`,
+      }));
 
-    await prisma.product.createMany({
-      data: codedRows.map((row) => ({
-        productCode: row.productCode,
-        name: row.name,
-        sku: row.sku,
-        categoryId: row.categoryId,
-        productType: row.productType as never,
-        currentStock: row.initialStock,
-        minimumStock: row.minimumStock,
-        costPrice: row.costPrice,
-        sellingPrice: row.sellingPrice,
-        imageUrl: row.imageUrl,
-      })),
-    });
+      await tx.product.createMany({
+        data: codedRows.map((row) => ({
+          productCode: row.productCode,
+          name: row.name,
+          sku: row.sku,
+          categoryId: row.categoryId,
+          productType: row.productType as never,
+          currentStock: row.initialStock,
+          minimumStock: row.minimumStock,
+          costPrice: row.costPrice,
+          sellingPrice: row.sellingPrice,
+          imageUrl: row.imageUrl,
+        })),
+      });
 
-    // createMany doesn't return the created rows, so fetch back just the
-    // id + code pairs we need to write matching stock-movement entries.
-    const createdProducts = await prisma.product.findMany({
-      where: { productCode: { in: codedRows.map((r) => r.productCode) } },
-      select: { id: true, productCode: true },
-    });
-    const idByCode = new Map(createdProducts.map((p) => [p.productCode, p.id]));
+      // createMany doesn't return the created rows, so fetch back just the
+      // id + code pairs needed for matching stock-movement entries.
+      const inserted = await tx.product.findMany({
+        where: { productCode: { in: codedRows.map((row) => row.productCode) } },
+        select: { id: true, productCode: true },
+      });
+      const idByCode = new Map(inserted.map((product) => [product.productCode, product.id]));
 
-    const movementRows = codedRows
-      .filter((row) => row.initialStock > 0)
-      .map((row) => {
-        const productId = idByCode.get(row.productCode);
-        if (!productId) return null;
-        return {
-          productId,
-          movementType: "INITIAL_STOCK" as const,
-          quantity: row.initialStock,
-          previousQuantity: 0,
-          newQuantity: row.initialStock,
-          reason: "Initial stock on product import",
-          referenceType: "PRODUCT_IMPORT" as const,
-          referenceId: productId,
-          createdById: session.user.id,
-        };
-      })
-      .filter((row): row is NonNullable<typeof row> => row !== null);
+      const movementRows = codedRows
+        .filter((row) => row.initialStock > 0)
+        .map((row) => {
+          const productId = idByCode.get(row.productCode);
+          if (!productId) return null;
+          return {
+            productId,
+            movementType: "INITIAL_STOCK" as const,
+            quantity: row.initialStock,
+            previousQuantity: 0,
+            newQuantity: row.initialStock,
+            reason: "Initial stock on product import",
+            referenceType: "PRODUCT_IMPORT" as const,
+            referenceId: productId,
+            createdById: session.user.id,
+          };
+        })
+        .filter((row): row is NonNullable<typeof row> => row !== null);
 
-    if (movementRows.length > 0) {
-      await prisma.stockMovement.createMany({ data: movementRows });
-    }
+      if (movementRows.length > 0) {
+        await tx.stockMovement.createMany({ data: movementRows });
+      }
+      return inserted;
+    }, { maxWait: 10_000, timeout: 20_000 });
 
     imported = createdProducts.length;
   } catch (err) {
@@ -334,6 +340,10 @@ export async function updateProduct(
   const description = String(formData.get("description") ?? "").trim();
   const imageUrl = String(formData.get("imageUrl") ?? "").trim();
   const minimumStockRaw = String(formData.get("minimumStock") ?? "").trim();
+  const minimumStock = minimumStockRaw ? Number(minimumStockRaw) : 0;
+  if (!Number.isSafeInteger(minimumStock) || minimumStock < 0) {
+    return { error: "Minimum stock must be a whole number of 0 or more." };
+  }
   const notes = String(formData.get("notes") ?? "").trim();
   const costs = parseCosts(formData);
   const sellingPrice = parseDecimal(formData.get("sellingPrice"));
@@ -355,7 +365,7 @@ export async function updateProduct(
         productType: productType as never,
         description: description || null,
         imageUrl: imageUrl || null,
-        minimumStock: minimumStockRaw ? Number(minimumStockRaw) : 0,
+        minimumStock,
         ...costs,
         sellingPrice,
         notes: notes || null,
