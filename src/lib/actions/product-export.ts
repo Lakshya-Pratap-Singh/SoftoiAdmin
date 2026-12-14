@@ -156,3 +156,59 @@ export async function getCustomerExportRows(): Promise<ExportRow[]> {
     "Created At": customer.createdAt.toISOString(),
   }));
 }
+
+
+type OrderExportFilters = { channel?: string; status?: string };
+
+export async function getOrderExportRows(filters: OrderExportFilters): Promise<ExportRow[]> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("You must be signed in to export orders.");
+
+  const channels = ["WEBSITE", "OFFLINE_STALL", "MALL", "EXHIBITION", "POPUP_STORE", "INSTAGRAM", "MANUAL_ORDER", "OTHER"];
+  const statuses = ["DRAFT", "COMPLETED", "CANCELLED", "REFUNDED"];
+  const orders = await prisma.order.findMany({
+    where: {
+      ...(filters.channel && channels.includes(filters.channel) ? { salesChannel: filters.channel as never } : {}),
+      ...(filters.status && statuses.includes(filters.status) ? { status: filters.status as never } : {}),
+    },
+    orderBy: [{ orderDate: "desc" }, { id: "asc" }],
+    select: {
+      id: true,
+      orderNumber: true,
+      customerId: true,
+      customer: { select: { name: true } },
+      stallId: true,
+      stall: { select: { name: true } },
+      createdById: true,
+      salesChannel: true,
+      status: true,
+      paymentStatus: true,
+      paymentMethod: true,
+      subtotal: true,
+      discount: true,
+      total: true,
+      orderDate: true,
+    },
+  });
+
+  const labelValue = (value: string) =>
+    value.toLowerCase().split("_").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+
+  return orders.map((order) => ({
+    "Order ID (PK)": order.id,
+    "Order Number": order.orderNumber,
+    "Customer ID (FK)": order.customerId ?? "",
+    Customer: order.customer?.name ?? "",
+    "Stall ID (FK)": order.stallId ?? "",
+    Stall: order.stall?.name ?? "",
+    "Created By ID (FK)": order.createdById ?? "",
+    Channel: labelValue(order.salesChannel),
+    Status: labelValue(order.status),
+    "Payment Status": labelValue(order.paymentStatus),
+    "Payment Method": order.paymentMethod ? labelValue(order.paymentMethod) : "",
+    Subtotal: order.subtotal.toString(),
+    Discount: order.discount.toString(),
+    Total: order.total.toString(),
+    "Order Date": order.orderDate.toISOString(),
+  }));
+}
