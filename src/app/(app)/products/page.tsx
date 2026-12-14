@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Prisma } from "@prisma/client";
 import { Plus, Package } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui/card";
@@ -19,6 +20,7 @@ import { getProductExportRows } from "@/lib/actions/product-export";
 export const maxDuration = 60;
 
 const PRODUCT_TYPES = ["FINISHED_PRODUCT", "RAW_MATERIAL", "COMPONENT"] as const;
+type ProductListRow = Prisma.ProductGetPayload<{ include: { category: { select: { name: true } } } }>;
 
 function typeLabel(type: string) {
   return type
@@ -54,27 +56,79 @@ export default async function ProductsPage({
       { productCode: { contains: q.trim(), mode: "insensitive" as const } },
     ] } : {}),
   };
-  const stockIds = stockStatus === "OUT_OF_STOCK"
-    ? await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM products WHERE "currentStock" = 0`
-    : stockStatus === "LOW_STOCK"
-      ? await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM products WHERE "currentStock" > 0 AND "currentStock" <= "minimumStock"`
-      : stockStatus === "IN_STOCK"
-        ? await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM products WHERE "currentStock" > "minimumStock"`
-        : null;
-  const filteredWhere = { ...where, ...(stockIds ? { id: { in: stockIds.map((row) => row.id) } } : {}) };
-  const [totalCount, categories] = await Promise.all([
-    prisma.product.count({ where: filteredWhere }),
-    prisma.category.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  const validStockStatus = ["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK"].includes(stockStatus ?? "");
+  const [categories, initialCount] = await Promise.all([
+    prisma.category.findMany({
+      where: { status: "ACTIVE" },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+    validStockStatus
+      ? Promise.resolve(null)
+      : prisma.product.count({ where }),
   ]);
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-  const page = Math.min(requestedPage, totalPages);
-  const products = totalCount === 0 ? [] : await prisma.product.findMany({
-    where: filteredWhere,
-    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-    skip: (page - 1) * pageSize,
-    take: pageSize,
-    include: { category: { select: { name: true } } },
-  });
+
+  let totalCount = initialCount ?? 0;
+  let totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  let page = Math.min(requestedPage, totalPages);
+  let products: ProductListRow[] = [];
+
+  if (validStockStatus) {
+    // Apply stock status together with the active product filters in SQL.
+    // This avoids materializing every matching product ID in the Node process.
+    const clauses: Prisma.Sql[] = [];
+    const effectiveStatus = status === "ARCHIVED" ? "ARCHIVED" : status === "ALL" ? null : "ACTIVE";
+    if (effectiveStatus) clauses.push(Prisma.sql`p.status::text = ${effectiveStatus}`);
+    if (category) clauses.push(Prisma.sql`p."categoryId" = ${category}`);
+    if (type && PRODUCT_TYPES.includes(type as (typeof PRODUCT_TYPES)[number])) {
+      clauses.push(Prisma.sql`p."productType"::text = ${type}`);
+    }
+    if (q?.trim()) {
+      const search = `%${q.trim()}%`;
+      clauses.push(Prisma.sql`(
+        p.name ILIKE ${search}
+        OR COALESCE(p.sku, '') ILIKE ${search}
+        OR p."productCode" ILIKE ${search}
+      )`);
+    }
+    if (stockStatus === "OUT_OF_STOCK") clauses.push(Prisma.sql`p."currentStock" = 0`);
+    if (stockStatus === "LOW_STOCK") {
+      clauses.push(Prisma.sql`p."currentStock" > 0 AND p."currentStock" <= p."minimumStock"`);
+    }
+    if (stockStatus === "IN_STOCK") {
+      clauses.push(Prisma.sql`p."currentStock" > p."minimumStock"`);
+    }
+    const sqlWhere = Prisma.join(clauses, " AND ");
+    const [countRows] = await Promise.all([
+      prisma.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
+        SELECT COUNT(*)::bigint AS count FROM products p WHERE ${sqlWhere}
+      `),
+    ]);
+    totalCount = Number(countRows[0]?.count ?? 0);
+    totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+    page = Math.min(requestedPage, totalPages);
+
+    const pageRows = totalCount === 0 ? [] : await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT p.id
+      FROM products p
+      WHERE ${sqlWhere}
+      ORDER BY p."createdAt" DESC, p.id ASC
+      LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
+    `);
+    products = pageRows.length ? await prisma.product.findMany({
+      where: { id: { in: pageRows.map((row) => row.id) } },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      include: { category: { select: { name: true } } },
+    }) : [];
+  } else {
+    products = totalCount === 0 ? [] : await prisma.product.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      include: { category: { select: { name: true } } },
+    });
+  }
   return (
     <div>
       <PageHeader
