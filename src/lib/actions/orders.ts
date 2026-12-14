@@ -54,6 +54,16 @@ export async function createOrder(
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
         order = await prisma.$transaction(async (tx) => {
+          // Serialize stock-changing transactions for these products. Lock in
+          // stable ID order so overlapping multi-product carts avoid deadlocks.
+          const productIds = [...new Set(items.map((item) => item.productId))].sort();
+          await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM products
+            WHERE id IN (${Prisma.join(productIds)})
+            ORDER BY id
+            FOR UPDATE
+          `;
+
           const products = await tx.product.findMany({
             where: { id: { in: items.map((i) => i.productId) } },
           });
@@ -222,6 +232,10 @@ export async function cancelOrder(id: string) {
   "use server";
 
   await prisma.$transaction(async (tx) => {
+    // Lock the order first so two cancellation requests cannot both restore it.
+    await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM orders WHERE id = ${id} FOR UPDATE
+    `;
     const order = await tx.order.findUnique({
       where: { id },
       include: { items: true },
@@ -230,11 +244,21 @@ export async function cancelOrder(id: string) {
 
     const productIds = [...new Set(
       order.items.flatMap((item) => item.productId ? [item.productId] : [])
-    )];
-    const products = await tx.product.findMany({
+    )].sort();
+
+    if (productIds.length) {
+      await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM products
+        WHERE id IN (${Prisma.join(productIds)})
+        ORDER BY id
+        FOR UPDATE
+      `;
+    }
+
+    const products = productIds.length ? await tx.product.findMany({
       where: { id: { in: productIds } },
       select: { id: true, currentStock: true },
-    });
+    }) : [];
     const runningStock = new Map(products.map((product) => [product.id, product.currentStock]));
     const movementRows = order.items.flatMap((item) => {
       if (!item.productId) return [];
@@ -256,7 +280,7 @@ export async function cancelOrder(id: string) {
 
     await Promise.all([
       tx.order.update({ where: { id }, data: { status: "CANCELLED" } }),
-      tx.stockMovement.createMany({ data: movementRows }),
+      ...(movementRows.length ? [tx.stockMovement.createMany({ data: movementRows })] : []),
       ...[...runningStock].map(([productId, currentStock]) =>
         tx.product.update({ where: { id: productId }, data: { currentStock } })
       ),
