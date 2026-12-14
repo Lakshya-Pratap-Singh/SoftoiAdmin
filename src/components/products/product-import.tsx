@@ -2,7 +2,6 @@
 
 import { ChangeEvent, useMemo, useState, useTransition } from "react";
 import { Download, FileUp, Upload, X } from "lucide-react";
-import * as XLSX from "xlsx";
 import { importProducts } from "@/lib/actions/products";
 import { ProductAvatar } from "@/components/ui/product-avatar";
 
@@ -93,7 +92,8 @@ export function ProductImport({ categories }: { categories: Category[] }) {
   const [isPending, startTransition] = useTransition();
   const validRows = useMemo(() => rows.filter((row) => row.errors.length === 0), [rows]);
 
-  function downloadTemplate() {
+  async function downloadTemplate() {
+    const XLSX = await import("xlsx");
     const worksheet = XLSX.utils.aoa_to_sheet([
       [...HEADERS, ...OPTIONAL_HEADERS],
       ["Example Product", "SKU-001", categories[0]?.name ?? "", "FINISHED_PRODUCT", 10, 2, 50, 99, "https://res.cloudinary.com/…"],
@@ -115,6 +115,7 @@ export function ProductImport({ categories }: { categories: Category[] }) {
       return;
     }
     try {
+      const XLSX = await import("xlsx");
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const worksheet = workbook.Sheets[workbook.SheetNames[0]];
       const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, { defval: "" });
