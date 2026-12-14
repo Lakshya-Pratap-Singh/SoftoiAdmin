@@ -4,11 +4,33 @@ import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SpreadsheetExportButtons } from "@/components/ui/spreadsheet-export-buttons";
+import { Pagination } from "@/components/ui/pagination";
+import { getCustomerExportRows } from "@/lib/actions/product-export";
 
-export default async function CustomersPage() {
-  const customers = await prisma.customer.findMany({
-    orderBy: { createdAt: "desc" },
-    include: { _count: { select: { orders: true } } },
+export default async function CustomersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const params = await searchParams;
+  const pageSize = 50;
+  const requestedPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const totalCount = await prisma.customer.count();
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const customers = totalCount === 0 ? [] : await prisma.customer.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      email: true,
+      notes: true,
+      createdAt: true,
+      _count: { select: { orders: true } },
+    },
   });
 
   return (
@@ -20,15 +42,7 @@ export default async function CustomersPage() {
           <div className="flex items-center gap-2">
             <SpreadsheetExportButtons
               filename="customers"
-              rows={customers.map((c) => ({
-                "Customer ID (PK)": c.id,
-                Name: c.name,
-                Phone: c.phone ?? "",
-                Email: c.email ?? "",
-                Notes: c.notes ?? "",
-                "Order Count": c._count.orders,
-                "Created At": c.createdAt.toISOString(),
-              }))}
+              getRows={getCustomerExportRows}
             />
             <Link
               href="/customers/new"
@@ -66,6 +80,14 @@ export default async function CustomersPage() {
           </table>
         </div>
       )}
+      <Pagination
+        basePath="/customers"
+        searchParams={params}
+        page={page}
+        totalPages={totalPages}
+        totalCount={totalCount}
+        pageSize={pageSize}
+      />
     </div>
   );
 }
