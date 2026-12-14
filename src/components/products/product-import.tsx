@@ -2,7 +2,6 @@
 
 import { ChangeEvent, useMemo, useState, useTransition } from "react";
 import { Download, FileUp, Upload, X } from "lucide-react";
-import * as XLSX from "xlsx";
 import { importProducts } from "@/lib/actions/products";
 import { ProductAvatar } from "@/components/ui/product-avatar";
 
@@ -40,9 +39,9 @@ type Category = { id: string; name: string };
 const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
 const toText = (value: unknown) => (value == null ? "" : String(value).trim());
 
-function validateRows(values: Record<string, unknown>[], categories: Category[], existingSkus: string[]): ImportRow[] {
+function validateRows(values: Record<string, unknown>[], categories: Category[]): ImportRow[] {
   const categoryNames = new Set(categories.map((category) => normalize(category.name)));
-  const seenSkus = new Set(existingSkus.map(normalize));
+  const seenSkus = new Set<string>();
   const permittedTypes = new Set(["FINISHED_PRODUCT", "RAW_MATERIAL", "COMPONENT"]);
 
   return values
@@ -84,7 +83,7 @@ function validateRows(values: Record<string, unknown>[], categories: Category[],
     .filter((row): row is ImportRow => row !== null);
 }
 
-export function ProductImport({ categories, existingSkus }: { categories: Category[]; existingSkus: string[] }) {
+export function ProductImport({ categories }: { categories: Category[] }) {
   const [open, setOpen] = useState(false);
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<ImportRow[]>([]);
@@ -93,7 +92,8 @@ export function ProductImport({ categories, existingSkus }: { categories: Catego
   const [isPending, startTransition] = useTransition();
   const validRows = useMemo(() => rows.filter((row) => row.errors.length === 0), [rows]);
 
-  function downloadTemplate() {
+  async function downloadTemplate() {
+    const XLSX = await import("xlsx");
     const worksheet = XLSX.utils.aoa_to_sheet([
       [...HEADERS, ...OPTIONAL_HEADERS],
       ["Example Product", "SKU-001", categories[0]?.name ?? "", "FINISHED_PRODUCT", 10, 2, 50, 99, "https://res.cloudinary.com/…"],
@@ -115,6 +115,7 @@ export function ProductImport({ categories, existingSkus }: { categories: Catego
       return;
     }
     try {
+      const XLSX = await import("xlsx");
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const worksheet = workbook.Sheets[workbook.SheetNames[0]];
       const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, { defval: "" });
@@ -128,7 +129,7 @@ export function ProductImport({ categories, existingSkus }: { categories: Catego
         setFileError(`Missing required column${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}. Download the template to start.`);
         return;
       }
-      setRows(validateRows(parsed, categories, existingSkus));
+      setRows(validateRows(parsed, categories));
     } catch {
       setFileError("This file could not be read. Please choose a valid CSV or XLSX file.");
     }

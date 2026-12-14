@@ -1,11 +1,14 @@
 import { prisma } from "@/lib/prisma";
 import { PosScreen } from "@/components/pos/pos-screen";
 
+const POS_PAGE_SIZE = 24;
+
 export default async function PosPage() {
   const [products, stalls, categories] = await Promise.all([
     prisma.product.findMany({
       where: { status: "ACTIVE" },
-      orderBy: { name: "asc" },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: POS_PAGE_SIZE + 1,
       select: {
         id: true,
         name: true,
@@ -29,10 +32,18 @@ export default async function PosPage() {
     }),
   ]);
 
-  const productsForClient = products.map((p) => ({
+  const hasMoreProducts = products.length > POS_PAGE_SIZE;
+  const productsForClient = products.slice(0, POS_PAGE_SIZE).map((p) => ({
     ...p,
     sellingPrice: p.sellingPrice?.toString() ?? null,
   }));
 
-  return <PosScreen products={productsForClient} stalls={stalls} categories={categories} />;
+  return (
+    <PosScreen
+      initialProducts={productsForClient}
+      initialHasMore={hasMoreProducts}
+      stalls={stalls}
+      categories={categories}
+    />
+  );
 }

@@ -6,6 +6,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SpreadsheetExportButtons } from "@/components/ui/spreadsheet-export-buttons";
 import { formatCurrency } from "@/lib/utils";
+import { Pagination } from "@/components/ui/pagination";
+import { getOrderExportRows } from "@/lib/actions/product-export";
 
 const STATUS_TONE = {
   DRAFT: "neutral",
@@ -21,18 +23,34 @@ function label(v: string) {
 export default async function OrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ channel?: string; status?: string }>;
+  searchParams: Promise<{ channel?: string; status?: string; page?: string }>;
 }) {
-  const { channel, status } = await searchParams;
-
-  const orders = await prisma.order.findMany({
-    where: {
-      ...(channel ? { salesChannel: channel as never } : {}),
-      ...(status ? { status: status as never } : {}),
+  const params = await searchParams;
+  const { channel, status } = params;
+  const pageSize = 50;
+  const requestedPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const where = {
+    ...(channel ? { salesChannel: channel as never } : {}),
+    ...(status ? { status: status as never } : {}),
+  };
+  const totalCount = await prisma.order.count({ where });
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const orders = totalCount === 0 ? [] : await prisma.order.findMany({
+    where,
+    orderBy: [{ orderDate: "desc" }, { id: "asc" }],
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+    select: {
+      id: true,
+      orderNumber: true,
+      customer: { select: { name: true } },
+      stall: { select: { name: true } },
+      salesChannel: true,
+      status: true,
+      total: true,
+      orderDate: true,
     },
-    orderBy: { orderDate: "desc" },
-    take: 100,
-    include: { customer: { select: { name: true } }, stall: { select: { name: true } } },
   });
 
   return (
@@ -43,23 +61,7 @@ export default async function OrdersPage({
         actions={
           <SpreadsheetExportButtons
             filename="orders"
-            rows={orders.map((o) => ({
-              "Order ID (PK)": o.id,
-              "Order Number": o.orderNumber,
-              "Customer ID (FK)": o.customerId ?? "",
-              Customer: o.customer?.name ?? "",
-              "Stall ID (FK)": o.stallId ?? "",
-              Stall: o.stall?.name ?? "",
-              "Created By ID (FK)": o.createdById ?? "",
-              Channel: label(o.salesChannel),
-              Status: label(o.status),
-              "Payment Status": label(o.paymentStatus),
-              "Payment Method": o.paymentMethod ? label(o.paymentMethod) : "",
-              Subtotal: o.subtotal.toString(),
-              Discount: o.discount.toString(),
-              Total: o.total.toString(),
-              "Order Date": o.orderDate.toISOString(),
-            }))}
+            getRows={() => getOrderExportRows({ channel, status })}
           />
         }
       />
@@ -136,6 +138,14 @@ export default async function OrdersPage({
           </table>
         </div>
       )}
+      <Pagination
+        basePath="/orders"
+        searchParams={params}
+        page={page}
+        totalPages={totalPages}
+        totalCount={totalCount}
+        pageSize={pageSize}
+      />
     </div>
   );
 }

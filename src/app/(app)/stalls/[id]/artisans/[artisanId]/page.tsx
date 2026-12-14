@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, IndianRupee, ShoppingBag, Package, Receipt, TrendingUp, Store } from "lucide-react";
+import { ArrowLeft, IndianRupee, ShoppingBag, Package, TrendingUp, Store } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat-card";

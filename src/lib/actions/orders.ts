@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
+import { lockOrderForUpdate, lockProductsForUpdate } from "@/lib/stock/locks";
 import { prisma } from "@/lib/prisma";
 import { generateOrderNumber } from "@/lib/id-generators";
 import type { ActionState } from "@/lib/actions/categories";
@@ -54,16 +55,30 @@ export async function createOrder(
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
         order = await prisma.$transaction(async (tx) => {
+          // Serialize stock-changing transactions for these products. Lock in
+          // stable ID order so overlapping multi-product carts avoid deadlocks.
+          const productIds = [...new Set(items.map((item) => item.productId))];
+          await lockProductsForUpdate(tx, productIds);
+
           const products = await tx.product.findMany({
             where: { id: { in: items.map((i) => i.productId) } },
           });
           const productMap = new Map(products.map((p) => [p.id, p]));
 
-          // Validate stock for every line before making any changes
+          // Validate the total requested quantity per product. A cart can
+          // contain the same product on multiple lines, so checking each line
+          // independently can otherwise allow an oversell.
+          const requestedByProduct = new Map<string, number>();
           for (const item of items) {
-            const product = productMap.get(item.productId);
-            if (!product) throw new Error(`Product not found.`);
-            if (!allowNegative && item.quantity > product.currentStock) {
+            requestedByProduct.set(
+              item.productId,
+              (requestedByProduct.get(item.productId) ?? 0) + item.quantity
+            );
+          }
+          for (const [productId, requestedQuantity] of requestedByProduct) {
+            const product = productMap.get(productId);
+            if (!product) throw new Error("Product not found.");
+            if (!allowNegative && requestedQuantity > product.currentStock) {
               throw new Error(`Insufficient stock for ${product.name}.`);
             }
           }
@@ -124,10 +139,16 @@ export async function createOrder(
             };
           });
 
+          // Preserve one ledger entry per cart line while calculating a
+          // continuous before/after stock sequence for repeated products.
+          const runningStock = new Map(
+            products.map((product) => [product.id, product.currentStock])
+          );
           const stockMovementRows = items.map((item) => {
             const product = productMap.get(item.productId)!;
-            const previousQuantity = product.currentStock;
+            const previousQuantity = runningStock.get(product.id)!;
             const newQuantity = previousQuantity - item.quantity;
+            runningStock.set(product.id, newQuantity);
             return {
               productId: product.id,
               movementType: "POS_SALE" as const,
@@ -140,15 +161,17 @@ export async function createOrder(
             };
           });
 
+          const stockUpdates = [...runningStock].map(([productId, newQuantity]) =>
+            tx.product.update({
+              where: { id: productId },
+              data: { currentStock: newQuantity },
+            })
+          );
+
           await Promise.all([
             tx.orderItem.createMany({ data: orderItemRows }),
             tx.stockMovement.createMany({ data: stockMovementRows }),
-            ...stockMovementRows.map((row) =>
-              tx.product.update({
-                where: { id: row.productId },
-                data: { currentStock: row.newQuantity },
-              })
-            ),
+            ...stockUpdates,
           ]);
 
           return createdOrder;
@@ -205,40 +228,52 @@ export async function cancelOrder(id: string) {
   "use server";
 
   await prisma.$transaction(async (tx) => {
+    // Lock the order first so two cancellation requests cannot both restore it.
+    await lockOrderForUpdate(tx, id);
     const order = await tx.order.findUnique({
       where: { id },
       include: { items: true },
     });
     if (!order || order.status !== "COMPLETED") return;
 
-    await tx.order.update({ where: { id }, data: { status: "CANCELLED" } });
+    const productIds = [...new Set(
+      order.items.flatMap((item) => item.productId ? [item.productId] : [])
+    )].sort();
 
-    for (const item of order.items) {
-      if (!item.productId) continue;
-      const product = await tx.product.findUnique({ where: { id: item.productId } });
-      if (!product) continue;
-
-      const previousQuantity = product.currentStock;
-      const newQuantity = previousQuantity + item.quantity;
-
-      await tx.product.update({
-        where: { id: product.id },
-        data: { currentStock: newQuantity },
-      });
-
-      await tx.stockMovement.create({
-        data: {
-          productId: product.id,
-          movementType: "STOCK_RESTORATION",
-          quantity: item.quantity,
-          previousQuantity,
-          newQuantity,
-          reason: "Order cancelled",
-          referenceType: "ORDER",
-          referenceId: order.id,
-        },
-      });
+    if (productIds.length) {
+      await lockProductsForUpdate(tx, productIds);
     }
+
+    const products = productIds.length ? await tx.product.findMany({
+      where: { id: { in: productIds } },
+      select: { id: true, currentStock: true },
+    }) : [];
+    const runningStock = new Map(products.map((product) => [product.id, product.currentStock]));
+    const movementRows = order.items.flatMap((item) => {
+      if (!item.productId) return [];
+      const previousQuantity = runningStock.get(item.productId);
+      if (previousQuantity === undefined) return [];
+      const newQuantity = previousQuantity + item.quantity;
+      runningStock.set(item.productId, newQuantity);
+      return [{
+        productId: item.productId,
+        movementType: "STOCK_RESTORATION" as const,
+        quantity: item.quantity,
+        previousQuantity,
+        newQuantity,
+        reason: "Order cancelled",
+        referenceType: "ORDER",
+        referenceId: order.id,
+      }];
+    });
+
+    await Promise.all([
+      tx.order.update({ where: { id }, data: { status: "CANCELLED" } }),
+      ...(movementRows.length ? [tx.stockMovement.createMany({ data: movementRows })] : []),
+      ...[...runningStock].map(([productId, currentStock]) =>
+        tx.product.update({ where: { id: productId }, data: { currentStock } })
+      ),
+    ]);
   });
 
   revalidatePath("/orders");
