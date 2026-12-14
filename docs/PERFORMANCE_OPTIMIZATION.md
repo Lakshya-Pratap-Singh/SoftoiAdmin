@@ -20,6 +20,10 @@ The profit calculation intentionally retains the existing convention: historical
 - Order export retrieves all rows matching the active channel/status filters only after an authenticated export request.
 - Both pages use stable secondary ID ordering so pagination does not shuffle rows with identical timestamps.
 
+### Product thumbnail loading
+- Shared product thumbnails now declare intrinsic width/height and use browser-native lazy loading with asynchronous decoding.
+- This avoids eagerly fetching offscreen thumbnails and reserves their layout space to reduce image-related layout shifts. The product image host/configuration is left unchanged because product URLs may be user-supplied external URLs.
+
 ### Stock History page efficiency
 - Stock History now displays 50 movements per page instead of fetching up to 200 rows for every request.
 - Movement type, product search, and date filters are applied in the database; invalid date/type values are ignored safely.
