@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Prisma } from "@prisma/client";
 import { AlertTriangle, ArrowDownToLine } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui/card";
@@ -6,16 +7,47 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ProductAvatar } from "@/components/ui/product-avatar";
 import { SpreadsheetExportButtons } from "@/components/ui/spreadsheet-export-buttons";
+import { Pagination } from "@/components/ui/pagination";
+import { getLowStockExportRows } from "@/lib/actions/product-export";
 
-export default async function LowStockPage() {
-  const products = await prisma.product.findMany({
-    where: { status: "ACTIVE" },
-    orderBy: { name: "asc" },
-  });
-
-  const lowStock = products
-    .filter((p) => p.currentStock <= p.minimumStock)
-    .sort((a, b) => a.currentStock - b.currentStock);
+export default async function LowStockPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const params = await searchParams;
+  const pageSize = 50;
+  const requestedPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const countRows = await prisma.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
+    SELECT COUNT(*)::bigint AS count
+    FROM products
+    WHERE status::text = 'ACTIVE'
+      AND "currentStock" <= "minimumStock"
+  `);
+  const totalCount = Number(countRows[0]?.count ?? 0);
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const pageRows = totalCount ? await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT id
+    FROM products
+    WHERE status::text = 'ACTIVE'
+      AND "currentStock" <= "minimumStock"
+    ORDER BY "currentStock" ASC, name ASC, id ASC
+    LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
+  `) : [];
+  const lowStock = pageRows.length ? await prisma.product.findMany({
+    where: { id: { in: pageRows.map((row) => row.id) } },
+    orderBy: [{ currentStock: "asc" }, { name: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      productCode: true,
+      name: true,
+      imageUrl: true,
+      sku: true,
+      currentStock: true,
+      minimumStock: true,
+    },
+  }) : [];
 
   return (
     <div>
@@ -25,17 +57,7 @@ export default async function LowStockPage() {
         actions={
           <SpreadsheetExportButtons
             filename="low-stock"
-            rows={lowStock.map((p) => ({
-              "Product ID (PK)": p.id,
-              "Product Code": p.productCode,
-              Name: p.name,
-              SKU: p.sku ?? "",
-              "Category ID (FK)": p.categoryId ?? "",
-              "Artisan ID (FK)": p.artisanId ?? "",
-              "Current Stock": p.currentStock,
-              "Minimum Stock": p.minimumStock,
-              Status: p.currentStock === 0 ? "Out of stock" : "Low stock",
-            }))}
+            getRows={getLowStockExportRows}
           />
         }
       />
@@ -89,6 +111,14 @@ export default async function LowStockPage() {
           </table>
         </div>
       )}
+      <Pagination
+        basePath="/inventory/low-stock"
+        searchParams={params}
+        page={page}
+        totalPages={totalPages}
+        totalCount={totalCount}
+        pageSize={pageSize}
+      />
     </div>
   );
 }

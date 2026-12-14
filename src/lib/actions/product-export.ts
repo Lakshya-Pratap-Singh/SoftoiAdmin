@@ -129,6 +129,40 @@ export async function getInventoryExportRows(q?: string): Promise<ExportRow[]> {
 }
 
 
+export async function getLowStockExportRows(): Promise<ExportRow[]> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("You must be signed in to export low-stock products.");
+
+  const products = await prisma.$queryRaw<Array<{
+    id: string;
+    productCode: string;
+    name: string;
+    sku: string | null;
+    categoryId: string | null;
+    artisanId: string | null;
+    currentStock: number;
+    minimumStock: number;
+  }>>`
+    SELECT id, "productCode", name, sku, "categoryId", "artisanId", "currentStock", "minimumStock"
+    FROM products
+    WHERE status::text = 'ACTIVE'
+      AND "currentStock" <= "minimumStock"
+    ORDER BY "currentStock" ASC, name ASC, id ASC
+  `;
+
+  return products.map((product) => ({
+    "Product ID (PK)": product.id,
+    "Product Code": product.productCode,
+    Name: product.name,
+    SKU: product.sku ?? "",
+    "Category ID (FK)": product.categoryId ?? "",
+    "Artisan ID (FK)": product.artisanId ?? "",
+    "Current Stock": product.currentStock,
+    "Minimum Stock": product.minimumStock,
+    Status: product.currentStock === 0 ? "Out of stock" : "Low stock",
+  }));
+}
+
 export async function getCustomerExportRows(): Promise<ExportRow[]> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("You must be signed in to export customers.");
