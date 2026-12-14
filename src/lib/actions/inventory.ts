@@ -46,17 +46,38 @@ export async function stockIn(_prevState: ActionState, formData: FormData): Prom
 
     const product = await tx.product.findUnique({
       where: { id: productId },
-      select: { id: true, name: true, currentStock: true },
+      select: { id: true, name: true, currentStock: true, productType: true },
     });
     if (!product) return { error: "Product not found." } as const;
+    if (product.productType !== initialProduct.productType) {
+      return { error: "Product configuration changed while processing. Please retry." } as const;
+    }
 
-    const componentIds = bom.map((row) => row.componentProductId);
+    // The recipe may have been edited between the first read and the row
+    // locks. Refuse the operation rather than consume from a stale BOM.
+    const currentBom = product.productType === "FINISHED_PRODUCT"
+      ? await tx.productComponent.findMany({
+          where: { finishedProductId: productId },
+          orderBy: { componentProductId: "asc" },
+          select: { componentProductId: true, quantity: true },
+        })
+      : [];
+    const originalBom = [...bom].sort((a, b) => a.componentProductId.localeCompare(b.componentProductId));
+    const bomUnchanged = originalBom.length === currentBom.length && originalBom.every((row, index) =>
+      row.componentProductId === currentBom[index].componentProductId &&
+      row.quantity.toString() === currentBom[index].quantity.toString()
+    );
+    if (!bomUnchanged) {
+      return { error: "Bill of materials changed while processing. Please retry." } as const;
+    }
+
+    const componentIds = currentBom.map((row) => row.componentProductId);
     const components = componentIds.length ? await tx.product.findMany({
       where: { id: { in: componentIds } },
       select: { id: true, name: true, currentStock: true },
     }) : [];
     const componentById = new Map(components.map((component) => [component.id, component]));
-    const consumption = bom.map((row) => {
+    const consumption = currentBom.map((row) => {
       const component = componentById.get(row.componentProductId);
       return {
         componentId: row.componentProductId,
