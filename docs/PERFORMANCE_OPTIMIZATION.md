@@ -107,3 +107,11 @@ These changes still require the concurrency and filter regression checks in the 
 - Low-stock export is an authenticated on-demand query that still exports every matching product rather than only the visible page.
 - Product Performance now aggregates completed order lines in PostgreSQL, returns summary totals separately, and loads only the top 50 product groups for the current page. Its full filtered export is generated on demand.
 - Product Performance date filters are validated as real YYYY-MM-DD dates and use a half-open UTC date range, including the full selected end date.
+
+
+### Automated concurrency regression coverage
+- Extracted the shared PostgreSQL row-lock operations into `src/lib/stock/locks.ts`, used by POS checkout, manual inventory mutations, and order cancellation.
+- Added real-PostgreSQL integration tests that run concurrent stock decrements and concurrent cancellations. They verify only one sale can consume the final available units and a completed order restores stock only once.
+- Product import now writes products and their initial-stock ledger rows in one bounded interactive transaction, preventing partially imported stock without matching ledger entries.
+- Product creation now validates initial and minimum stock as whole numbers before attempting integer-column writes.
+- The full Settings data export now defers loading the XLSX library until the user requests the export.
