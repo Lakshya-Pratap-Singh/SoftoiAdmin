@@ -61,7 +61,7 @@ The profit calculation intentionally retains the existing convention: historical
 
 ## Verification plan
 
-A detailed staging regression checklist and measurement worksheet is maintained in `docs/STAGING_VERIFICATION.md`. The CI workflow now provisions a disposable PostgreSQL 16 service, applies the Prisma schema with `db push`, and sets `TEST_DATABASE_URL` so database integration tests run rather than being skipped. Commit `492ef78` passed lint, TypeScript, all 98 tests (0 skipped), and the production build.
+A detailed staging regression checklist and measurement worksheet is maintained in `docs/STAGING_VERIFICATION.md`. The CI workflow now provisions a disposable PostgreSQL 16 service, applies the Prisma schema with `db push`, and sets `TEST_DATABASE_URL` so database integration tests run rather than being skipped. Commit `4e4a920` passed lint, TypeScript, all 100 tests (0 skipped), and the production build. The matching Vercel preview deployment also reports Ready.
 
 Run these checks from the repository root:
 
@@ -89,7 +89,6 @@ Run the following functional checks against a staging database (never production
 These require separate design and regression work to preserve existing export/import semantics:
 - Server-side pagination for Products and Inventory, plus on-demand full-filtered server-side exports, is now implemented on this branch. Complete staging verification before merging.
 - Query/index review using Neon query insights and PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)`.
-- Safe atomic stock updates under concurrent POS and inventory operations, with transaction isolation/retry handling.
 - Historical cost snapshots on order items if accurate historical gross profit is required. This would require a reviewed schema migration and a backfill policy.
 
 
@@ -115,3 +114,10 @@ These changes still require the concurrency and filter regression checks in the 
 - Product import now writes products and their initial-stock ledger rows in one bounded interactive transaction, preventing partially imported stock without matching ledger entries.
 - Product creation now validates initial and minimum stock as whole numbers before attempting integer-column writes.
 - The full Settings data export now defers loading the XLSX library until the user requests the export.
+
+
+### Remaining work that needs staging data or a separate design
+- Stall detail and stall-by-artisan pages still read full order histories and aggregate them in application memory. Rework these into SQL aggregates only after validating their discount-allocation, current-cost, artisan grouping, product snapshot, and daily-sales semantics against a representative staging fixture.
+- Artisans, Categories, and Stalls master lists remain unpaginated. These are expected to be lower-cardinality than Products/Orders; measure their row counts and route cost before adding pagination/export changes.
+- Settings > Export All Data still fetches every table for the requested full workbook. XLSX loading is deferred until click, but the export itself is still memory-bound; consider server-generated/streamed output if real datasets approach function memory or response limits.
+- Neon EXPLAIN plans, Vercel route timings, browser Core Web Vitals, and p50/p95 before/after measurements remain unrecorded. No numeric performance gain should be claimed until these are measured.
