@@ -23,6 +23,11 @@ The profit calculation intentionally retains the existing convention: historical
 - Stock restoration ledger rows are created with `createMany`.
 - Product stock is updated once per unique product while preserving a continuous stock movement history, including repeated product lines.
 
+### Dashboard and client-bundle performance
+- Replaced the dashboard's full active-product fetch and JavaScript-side inventory calculations with one PostgreSQL aggregate for product count, units, low-stock count, out-of-stock count, and inventory value.
+- Fetch only the five low-stock products actually rendered on the dashboard.
+- Defer the `xlsx` package in the Products import and spreadsheet export components until the user opens/imports or exports a file. This keeps spreadsheet parsing/writing code out of the initial Products route client bundle.
+
 ## Compatibility and safety
 
 - Existing database schema and records are unchanged.
