@@ -218,7 +218,7 @@ type StockHistoryExportFilters = { q?: string; type?: string; from?: string; to?
 const STOCK_MOVEMENT_TYPES = ["INITIAL_STOCK", "STOCK_IN", "STOCK_OUT", "STOCK_ADJUSTMENT", "POS_SALE", "ONLINE_ORDER", "ORDER_CANCELLATION", "STOCK_RESTORATION", "COMPONENT_CONSUMED"] as const;
 
 function stockExportDate(value?: string, endOfDay = false) {
-  if (!value || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return undefined;
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
   const date = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return undefined;
   if (endOfDay) date.setUTCDate(date.getUTCDate() + 1);
