@@ -56,7 +56,9 @@ export async function exportAllData(): Promise<{ tables: TableExport[] } | { err
   ]);
 
   // passwordHash never leaves the server, even in an internal export
-  const usersSafe = users.map(({ passwordHash: _passwordHash, ...rest }) => rest);
+  const usersSafe = users.map((user) =>
+    Object.fromEntries(Object.entries(user).filter(([key]) => key !== "passwordHash"))
+  );
 
   return {
     tables: [
