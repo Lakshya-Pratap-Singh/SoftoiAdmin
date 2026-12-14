@@ -61,6 +61,8 @@ The profit calculation intentionally retains the existing convention: historical
 
 ## Verification plan
 
+A detailed staging regression checklist and measurement worksheet is maintained in `docs/STAGING_VERIFICATION.md`. The latest POS catalogue code passed the repository CI workflow (lint, TypeScript, tests, and production build) on commit `45f203e`. The documentation-only follow-up commit is also queued for CI.
+
 Run these checks from the repository root:
 
 ```bash
