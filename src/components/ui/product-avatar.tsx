@@ -41,6 +41,10 @@ export function ProductAvatar({
     <img
       src={src}
       alt={alt}
+      width={size}
+      height={size}
+      loading="lazy"
+      decoding="async"
       style={dimension}
       className={cn("shrink-0 border border-border object-cover", shape, className)}
     />
