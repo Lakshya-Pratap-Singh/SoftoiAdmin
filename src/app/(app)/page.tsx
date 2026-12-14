@@ -26,30 +26,44 @@ async function getDashboardData() {
   startOfToday.setHours(0, 0, 0, 0);
 
   const [
-    totalProducts,
-    stockAgg,
-    products,
+    productStatsRows,
+    lowStockProducts,
     recentMovements,
     todaysOrdersAgg,
     completedOrdersAgg,
     itemDiscountAgg,
     completedOrderCostRows,
   ] = await Promise.all([
-    prisma.product.count({ where: { status: "ACTIVE" } }),
-    prisma.product.aggregate({
-      where: { status: "ACTIVE" },
-      _sum: { currentStock: true },
-    }),
+    prisma.$queryRaw<Array<{
+      totalProducts: number;
+      totalUnits: number;
+      lowStockCount: number;
+      outOfStockCount: number;
+      inventoryValue: number;
+    }>>`
+      SELECT
+        COUNT(*)::int AS "totalProducts",
+        COALESCE(SUM("currentStock"), 0)::int AS "totalUnits",
+        COUNT(*) FILTER (
+          WHERE "currentStock" > 0 AND "currentStock" <= "minimumStock"
+        )::int AS "lowStockCount",
+        COUNT(*) FILTER (WHERE "currentStock" = 0)::int AS "outOfStockCount",
+        COALESCE(SUM(COALESCE("costPrice", 0) * "currentStock"), 0)::double precision AS "inventoryValue"
+      FROM "products"
+      WHERE "status" = 'ACTIVE'
+    `,
     prisma.product.findMany({
-      where: { status: "ACTIVE" },
-      select: {
-        id: true,
-        name: true,
-        currentStock: true,
-        minimumStock: true,
-        costPrice: true,
+      where: {
+        status: "ACTIVE",
+        currentStock: { gt: 0 },
+        // The SQL aggregate above counts low-stock rows; this small query
+        // fetches only the five rows displayed on the dashboard.
+        NOT: undefined,
       },
-    }),
+      select: { id: true, name: true, currentStock: true, minimumStock: true },
+      orderBy: [{ currentStock: "asc" }, { name: "asc" }],
+      take: 5,
+    }).then((rows) => rows.filter((p) => p.currentStock <= p.minimumStock)),
     prisma.stockMovement.findMany({
       take: 6,
       orderBy: { movementDate: "desc" },
@@ -77,15 +91,7 @@ async function getDashboardData() {
     `,
   ]);
 
-  const lowStock = products.filter(
-    (p) => p.currentStock > 0 && p.currentStock <= p.minimumStock
-  );
-  const outOfStock = products.filter((p) => p.currentStock === 0);
-  const inventoryValue = products.reduce((sum, p) => {
-    if (!p.costPrice) return sum;
-    return sum + Number(p.costPrice) * p.currentStock;
-  }, 0);
-
+  const productStats = productStatsRows[0];
   const todaysSales = Number(todaysOrdersAgg._sum.total ?? 0);
   const todaysOrdersCount = todaysOrdersAgg._count._all;
 
@@ -97,14 +103,12 @@ async function getDashboardData() {
   const netProfit = netSales - netCostPrice;
 
   return {
-    totalProducts,
-    totalUnits: stockAgg._sum.currentStock ?? 0,
-    lowStockCount: lowStock.length,
-    outOfStockCount: outOfStock.length,
-    inventoryValue,
-    lowStockProducts: lowStock
-      .sort((a, b) => a.currentStock - b.currentStock)
-      .slice(0, 5),
+    totalProducts: productStats?.totalProducts ?? 0,
+    totalUnits: productStats?.totalUnits ?? 0,
+    lowStockCount: productStats?.lowStockCount ?? 0,
+    outOfStockCount: productStats?.outOfStockCount ?? 0,
+    inventoryValue: productStats?.inventoryValue ?? 0,
+    lowStockProducts: lowStockProducts.filter((p) => p.currentStock <= p.minimumStock),
     recentMovements,
     todaysOrdersCount,
     todaysSales,
