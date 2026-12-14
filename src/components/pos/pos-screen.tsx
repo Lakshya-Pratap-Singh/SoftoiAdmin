@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState, useActionState } from "react";
+import { useEffect, useRef, useState, useActionState } from "react";
 import { Search, Plus, Minus, Trash2, ShoppingCart } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
 import { createOrder } from "@/lib/actions/orders";
+import { searchPosProducts } from "@/lib/actions/pos";
 import { ProductAvatar } from "@/components/ui/product-avatar";
 import { QrCode, X } from "lucide-react";
 
@@ -35,16 +36,21 @@ type CartLine = {
 const PAYMENT_METHODS = ["CASH", "UPI", "CARD", "OTHER"];
 
 export function PosScreen({
-  products,
+  initialProducts,
   stalls,
   categories,
 }: {
-  products: PosProduct[];
+  initialProducts: PosProduct[];
   stalls: { id: string; name: string }[];
   categories: PosCategory[];
 }) {
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [products, setProducts] = useState<PosProduct[]>(initialProducts);
+  const [hasMore, setHasMore] = useState(initialProducts.length === 24);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const requestVersion = useRef(0);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [orderDiscount, setOrderDiscount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState("CASH");
@@ -55,24 +61,45 @@ export function PosScreen({
   const [showQr, setShowQr] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const byCategory = categoryId ? products.filter((p) => p.categoryId === categoryId) : products;
+  useEffect(() => {
+    const version = ++requestVersion.current;
+    const timer = window.setTimeout(async () => {
+      setIsLoadingProducts(true);
+      try {
+        const result = await searchPosProducts({ query, categoryId, skip: 0 });
+        if (requestVersion.current !== version) return;
+        setProducts(result.products);
+        setHasMore(result.hasMore);
+      } catch {
+        if (requestVersion.current === version) {
+          setProducts([]);
+          setHasMore(false);
+        }
+      } finally {
+        if (requestVersion.current === version) setIsLoadingProducts(false);
+      }
+    }, query.trim() ? 250 : 0);
 
-    if (!q) {
-      // Browsing with no search term: cap the list only in the "All
-      // categories" view, so the initial screen isn't overwhelming.
-      // Picking a specific category means showing everything in it.
-      return categoryId ? byCategory : byCategory.slice(0, 24);
+    return () => window.clearTimeout(timer);
+  }, [query, categoryId]);
+
+  async function loadMoreProducts() {
+    if (isLoadingMore || !hasMore) return;
+    setIsLoadingMore(true);
+    try {
+      const result = await searchPosProducts({
+        query,
+        categoryId,
+        skip: products.length,
+      });
+      setProducts((current) => [...current, ...result.products]);
+      setHasMore(result.hasMore);
+    } finally {
+      setIsLoadingMore(false);
     }
+  }
 
-    return byCategory.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.productCode.toLowerCase().includes(q) ||
-        (p.sku ?? "").toLowerCase().includes(q)
-    );
-  }, [products, query, categoryId]);
+  const filtered = products;
 
   function addToCart(p: PosProduct) {
     if (p.currentStock <= 0) return;
@@ -179,7 +206,11 @@ export function PosScreen({
           </div>
         )}
 
-        {filtered.length === 0 ? (
+        {isLoadingProducts && filtered.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border p-8 text-center text-sm text-ink-faint">
+            Searching products…
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border p-8 text-center text-sm text-ink-faint">
             No products match{categoryId ? " this category" : " your search"}.
           </div>
@@ -208,6 +239,16 @@ export function PosScreen({
               );
             })}
           </div>
+        )}
+        {hasMore && (
+          <button
+            type="button"
+            onClick={loadMoreProducts}
+            disabled={isLoadingMore || isLoadingProducts}
+            className="mt-2 self-center rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-sunken disabled:opacity-50"
+          >
+            {isLoadingMore ? "Loading…" : "Load more products"}
+          </button>
         )}
       </div>
 
