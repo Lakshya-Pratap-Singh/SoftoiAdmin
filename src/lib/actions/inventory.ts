@@ -1,9 +1,9 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { lockProductsForUpdate } from "@/lib/stock/locks";
 import type { ActionState } from "@/lib/actions/categories";
 
 function revalidateStockPaths(productId: string) {
@@ -15,16 +15,6 @@ function revalidateStockPaths(productId: string) {
   revalidatePath("/");
 }
 
-async function lockProducts(tx: Prisma.TransactionClient, productIds: string[]) {
-  const ids = [...new Set(productIds)].sort();
-  if (!ids.length) return;
-  await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM products
-    WHERE id IN (${Prisma.join(ids)})
-    ORDER BY id
-    FOR UPDATE
-  `;
-}
 
 export async function stockIn(_prevState: ActionState, formData: FormData): Promise<ActionState> {
   const productId = String(formData.get("productId") ?? "");
@@ -52,7 +42,7 @@ export async function stockIn(_prevState: ActionState, formData: FormData): Prom
         })
       : [];
 
-    await lockProducts(tx, [productId, ...bom.map((row) => row.componentProductId)]);
+    await lockProductsForUpdate(tx, [productId, ...bom.map((row) => row.componentProductId)]);
 
     const product = await tx.product.findUnique({
       where: { id: productId },
@@ -147,7 +137,7 @@ export async function stockOut(_prevState: ActionState, formData: FormData): Pro
   if (!reason) return { error: "Select a reason." };
 
   const result = await prisma.$transaction(async (tx) => {
-    await lockProducts(tx, [productId]);
+    await lockProductsForUpdate(tx, [productId]);
     const product = await tx.product.findUnique({
       where: { id: productId },
       select: { id: true, currentStock: true },
@@ -198,7 +188,7 @@ export async function stockAdjustment(
   if (!reason) return { error: "Select a reason." };
 
   const result = await prisma.$transaction(async (tx) => {
-    await lockProducts(tx, [productId]);
+    await lockProductsForUpdate(tx, [productId]);
     const product = await tx.product.findUnique({
       where: { id: productId },
       select: { id: true, currentStock: true },

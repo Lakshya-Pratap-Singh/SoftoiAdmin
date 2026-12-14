@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
+import { lockOrderForUpdate, lockProductsForUpdate } from "@/lib/stock/locks";
 import { prisma } from "@/lib/prisma";
 import { generateOrderNumber } from "@/lib/id-generators";
 import type { ActionState } from "@/lib/actions/categories";
@@ -56,13 +57,8 @@ export async function createOrder(
         order = await prisma.$transaction(async (tx) => {
           // Serialize stock-changing transactions for these products. Lock in
           // stable ID order so overlapping multi-product carts avoid deadlocks.
-          const productIds = [...new Set(items.map((item) => item.productId))].sort();
-          await tx.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM products
-            WHERE id IN (${Prisma.join(productIds)})
-            ORDER BY id
-            FOR UPDATE
-          `;
+          const productIds = [...new Set(items.map((item) => item.productId))];
+          await lockProductsForUpdate(tx, productIds);
 
           const products = await tx.product.findMany({
             where: { id: { in: items.map((i) => i.productId) } },
@@ -233,9 +229,7 @@ export async function cancelOrder(id: string) {
 
   await prisma.$transaction(async (tx) => {
     // Lock the order first so two cancellation requests cannot both restore it.
-    await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM orders WHERE id = ${id} FOR UPDATE
-    `;
+    await lockOrderForUpdate(tx, id);
     const order = await tx.order.findUnique({
       where: { id },
       include: { items: true },
@@ -247,12 +241,7 @@ export async function cancelOrder(id: string) {
     )].sort();
 
     if (productIds.length) {
-      await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM products
-        WHERE id IN (${Prisma.join(productIds)})
-        ORDER BY id
-        FOR UPDATE
-      `;
+      await lockProductsForUpdate(tx, productIds);
     }
 
     const products = productIds.length ? await tx.product.findMany({

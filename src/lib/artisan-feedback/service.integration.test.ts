@@ -21,6 +21,7 @@ import {
   resolvePublicFeedback,
 } from "./service";
 import { isValidTokenFormat } from "./token";
+import { lockOrderForUpdate, lockProductsForUpdate } from "../stock/locks";
 
 describe("artisan appreciation QR — service (real database)", { skip: !integrationEnabled }, () => {
   let db: PrismaClient;
@@ -410,4 +411,83 @@ describe("artisan appreciation QR — service (real database)", { skip: !integra
     await db.settings.updateMany({ data: { businessLogoUrl: "https://cdn.example/logo.png" } });
     assert.equal((await getPublicBrand(db)).logoUrl, "https://cdn.example/logo.png");
   });
+
+  test("stock row locks serialize concurrent sales and prevent overselling", async () => {
+    const product = await db.product.create({
+      data: { productCode: "SOF-LOCK-0001", name: "Concurrent stock product", currentStock: 5 },
+    });
+
+    const attemptSale = () => db.$transaction(async (tx) => {
+      await lockProductsForUpdate(tx, [product.id]);
+      const locked = await tx.product.findUniqueOrThrow({
+        where: { id: product.id },
+        select: { currentStock: true },
+      });
+      if (locked.currentStock < 4) throw new Error("INSUFFICIENT_STOCK");
+      const newQuantity = locked.currentStock - 4;
+      await tx.product.update({ where: { id: product.id }, data: { currentStock: newQuantity } });
+      await tx.stockMovement.create({
+        data: {
+          productId: product.id,
+          movementType: "POS_SALE",
+          quantity: -4,
+          previousQuantity: locked.currentStock,
+          newQuantity,
+          reason: "Concurrency integration test",
+        },
+      });
+    });
+
+    const results = await Promise.allSettled([attemptSale(), attemptSale()]);
+    assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+    const finalProduct = await db.product.findUniqueOrThrow({ where: { id: product.id } });
+    assert.equal(finalProduct.currentStock, 1);
+    assert.equal(await db.stockMovement.count({ where: { productId: product.id } }), 1);
+  });
+
+  test("order row locks make concurrent cancellation restore stock exactly once", async () => {
+    const product = await db.product.create({
+      data: { productCode: "SOF-CANCEL-LOCK", name: "Cancellation lock product", currentStock: 0 },
+    });
+    const { order } = await seedOrder(db, [product.id]);
+
+    const cancelOnce = () => db.$transaction(async (tx) => {
+      await lockOrderForUpdate(tx, order.id);
+      const lockedOrder = await tx.order.findUnique({
+        where: { id: order.id },
+        include: { items: true },
+      });
+      if (!lockedOrder || lockedOrder.status !== "COMPLETED") return;
+
+      await lockProductsForUpdate(tx, [product.id]);
+      const lockedProduct = await tx.product.findUniqueOrThrow({
+        where: { id: product.id },
+        select: { currentStock: true },
+      });
+      const quantity = lockedOrder.items.reduce((sum, item) => sum + item.quantity, 0);
+      const newQuantity = lockedProduct.currentStock + quantity;
+      await tx.order.update({ where: { id: order.id }, data: { status: "CANCELLED" } });
+      await tx.product.update({ where: { id: product.id }, data: { currentStock: newQuantity } });
+      await tx.stockMovement.create({
+        data: {
+          productId: product.id,
+          movementType: "STOCK_RESTORATION",
+          quantity,
+          previousQuantity: lockedProduct.currentStock,
+          newQuantity,
+          reason: "Concurrent cancellation integration test",
+          referenceType: "ORDER",
+          referenceId: order.id,
+        },
+      });
+    });
+
+    await Promise.all([cancelOnce(), cancelOnce()]);
+    const finalOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+    const finalProduct = await db.product.findUniqueOrThrow({ where: { id: product.id } });
+    assert.equal(finalOrder.status, "CANCELLED");
+    assert.equal(finalProduct.currentStock, 1);
+    assert.equal(await db.stockMovement.count({ where: { productId: product.id } }), 1);
+  });
+
 });
