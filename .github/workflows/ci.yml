@@ -16,6 +16,20 @@ jobs:
     name: Lint, typecheck, tests, and build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: softoi_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d softoi_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/softoi_ci
       AUTH_SECRET: ci-only-secret-not-used-in-production
@@ -33,6 +47,8 @@ jobs:
         run: npm ci
       - name: Generate Prisma client
         run: npx prisma generate
+      - name: Prepare disposable CI database
+        run: npx prisma db push --skip-generate
       - name: Lint
         run: npm run lint
       - name: TypeScript
