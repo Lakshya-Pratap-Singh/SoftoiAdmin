@@ -8,7 +8,7 @@ export default async function PosPage() {
     prisma.product.findMany({
       where: { status: "ACTIVE" },
       orderBy: [{ name: "asc" }, { id: "asc" }],
-      take: POS_PAGE_SIZE,
+      take: POS_PAGE_SIZE + 1,
       select: {
         id: true,
         name: true,
@@ -32,7 +32,8 @@ export default async function PosPage() {
     }),
   ]);
 
-  const productsForClient = products.map((p) => ({
+  const hasMoreProducts = products.length > POS_PAGE_SIZE;
+  const productsForClient = products.slice(0, POS_PAGE_SIZE).map((p) => ({
     ...p,
     sellingPrice: p.sellingPrice?.toString() ?? null,
   }));
@@ -40,6 +41,7 @@ export default async function PosPage() {
   return (
     <PosScreen
       initialProducts={productsForClient}
+      initialHasMore={hasMoreProducts}
       stalls={stalls}
       categories={categories}
     />
