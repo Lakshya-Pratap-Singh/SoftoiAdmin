@@ -20,6 +20,13 @@ The profit calculation intentionally retains the existing convention: historical
 - Order export retrieves all rows matching the active channel/status filters only after an authenticated export request.
 - Both pages use stable secondary ID ordering so pagination does not shuffle rows with identical timestamps.
 
+### Stock History page efficiency
+- Stock History now displays 50 movements per page instead of fetching up to 200 rows for every request.
+- Movement type, product search, and date filters are applied in the database; invalid date/type values are ignored safely.
+- Order-number references are resolved only for movements on the current page.
+- Full filtered history is fetched only when an authenticated export is requested, so the spreadsheet is no longer limited to the visible page.
+- Stable movement-date plus ID ordering keeps pagination deterministic.
+
 ### POS cart stock correctness and write efficiency
 - Stock validation now totals requested quantities by product. Repeated lines for the same product can no longer independently pass validation when their combined quantity exceeds available stock.
 - Stock movement rows retain one row per cart line and use a continuous before/after stock sequence.
