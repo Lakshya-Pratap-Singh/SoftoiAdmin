@@ -111,7 +111,7 @@ export default async function ProductPerformancePage({
         actions={
           <SpreadsheetExportButtons
             filename="product-performance"
-            getRows={() => getProductPerformanceExportRows({
+            getRows={getProductPerformanceExportRows.bind(null, {
               from: fromDate ? params.from : undefined,
               to: toDate ? params.to : undefined,
             })}
