@@ -127,3 +127,32 @@ export async function getInventoryExportRows(q?: string): Promise<ExportRow[]> {
     "Image URL": product.imageUrl ?? "",
   }));
 }
+
+
+export async function getCustomerExportRows(): Promise<ExportRow[]> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("You must be signed in to export customers.");
+
+  const customers = await prisma.customer.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      email: true,
+      notes: true,
+      createdAt: true,
+      _count: { select: { orders: true } },
+    },
+  });
+
+  return customers.map((customer) => ({
+    "Customer ID (PK)": customer.id,
+    Name: customer.name,
+    Phone: customer.phone ?? "",
+    Email: customer.email ?? "",
+    Notes: customer.notes ?? "",
+    "Order Count": customer._count.orders,
+    "Created At": customer.createdAt.toISOString(),
+  }));
+}
