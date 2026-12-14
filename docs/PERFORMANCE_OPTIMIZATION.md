@@ -91,3 +91,12 @@ These require separate design and regression work to preserve existing export/im
 - Query/index review using Neon query insights and PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)`.
 - Safe atomic stock updates under concurrent POS and inventory operations, with transaction isolation/retry handling.
 - Historical cost snapshots on order items if accurate historical gross profit is required. This would require a reviewed schema migration and a backfill policy.
+
+
+### Follow-up correctness and query improvements
+- POS checkout, manual stock-in/out/adjustment, and order cancellation now take PostgreSQL row locks for the affected products in stable ID order before reading and writing stock. This serializes overlapping stock mutations and prevents stale read/overwrite races between these workflows.
+- Order cancellation also locks the order row before checking its status, so duplicate concurrent cancellation requests cannot restore the same order twice.
+- Product stock-status filters are now combined with the other filters in SQL and paginated there, rather than loading a potentially large list of stock-status product IDs into the application.
+- Fixed date-format validation in Stock History and its export path so valid YYYY-MM-DD filters are accepted.
+
+These changes still require the concurrency and filter regression checks in the staging checklist. Row locking is a correctness safeguard, not a substitute for measured query plans or load testing.

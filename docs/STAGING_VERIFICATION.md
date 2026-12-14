@@ -49,11 +49,17 @@ Use an anonymized staging copy. If the staging database cannot be reset to the s
 - [ ] The same cart is rejected when combined quantity exceeds stock; no order, order items, movements or stock changes are committed.
 - [ ] Discounts, payment method, customer details and stall selection persist correctly.
 - [ ] A transaction failure rolls back all related writes.
-- [ ] Concurrent attempts to sell the final units are tested; record any oversell or transaction conflict for separate remediation.
+- [ ] Run two simultaneous sales for the final available units. Confirm total committed quantity never exceeds stock; one request may wait or be rejected, but stock must not go negative when negative stock is disabled.
+- [ ] Run POS checkout concurrently with manual stock-out and stock-in for the same product. Confirm the final stock equals the serially applied operations and the ledger before/after values form a continuous sequence.
+- [ ] Run stock-in for a finished product with a BOM concurrently with a sale of one of its components. Confirm component stock is not overwritten and never oversold when negative stock is disabled.
+- [ ] Submit two cancellation requests for the same completed order simultaneously. Confirm the order is cancelled once and stock is restored exactly once.
+- [ ] Run overlapping multi-product sales with product IDs in opposite cart orders. Confirm transactions complete without persistent deadlock; retry/report any serialization or deadlock errors.
 
 ### Products and Inventory
 - [ ] Product list pagination, search, category/status filters and sorting work across page boundaries.
-- [ ] Inventory pagination and all stock-status filters return expected rows.
+- [ ] Inventory pagination and search return expected rows.
+- [ ] Products stock-status filters (in stock, low stock, out of stock) work together with search, category, type, status, and pagination; compare each result set and total count with a direct SQL query.
+- [ ] Stock History from/to date filters accept valid YYYY-MM-DD dates, include the full end date, and ignore malformed dates safely.
 - [ ] Product create/edit, image handling, stock adjustment and import workflows work.
 - [ ] Full exports include all filtered rows, not only the current page.
 - [ ] Export column values and totals match the baseline.
