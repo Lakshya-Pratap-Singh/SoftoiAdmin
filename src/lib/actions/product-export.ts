@@ -212,3 +212,64 @@ export async function getOrderExportRows(filters: OrderExportFilters): Promise<E
     "Order Date": order.orderDate.toISOString(),
   }));
 }
+
+
+type StockHistoryExportFilters = { q?: string; type?: string; from?: string; to?: string };
+const STOCK_MOVEMENT_TYPES = ["INITIAL_STOCK", "STOCK_IN", "STOCK_OUT", "STOCK_ADJUSTMENT", "POS_SALE", "ONLINE_ORDER", "ORDER_CANCELLATION", "STOCK_RESTORATION", "COMPONENT_CONSUMED"] as const;
+
+function stockExportDate(value?: string, endOfDay = false) {
+  if (!value || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return undefined;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return undefined;
+  if (endOfDay) date.setUTCDate(date.getUTCDate() + 1);
+  return date;
+}
+
+export async function getStockHistoryExportRows(filters: StockHistoryExportFilters): Promise<ExportRow[]> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("You must be signed in to export stock history.");
+  const q = filters.q?.trim();
+  const safeType = STOCK_MOVEMENT_TYPES.includes(filters.type as (typeof STOCK_MOVEMENT_TYPES)[number])
+    ? filters.type as (typeof STOCK_MOVEMENT_TYPES)[number] : undefined;
+  const fromDate = stockExportDate(filters.from);
+  const toDate = stockExportDate(filters.to, true);
+  const where = {
+    ...(safeType ? { movementType: safeType } : {}),
+    ...(q ? { product: { OR: [
+      { name: { contains: q, mode: "insensitive" as const } },
+      { sku: { contains: q, mode: "insensitive" as const } },
+      { productCode: { contains: q, mode: "insensitive" as const } },
+    ] } } : {}),
+    ...(fromDate || toDate ? { movementDate: {
+      ...(fromDate ? { gte: fromDate } : {}),
+      ...(toDate ? { lt: toDate } : {}),
+    } } : {}),
+  };
+  const movements = await prisma.stockMovement.findMany({
+    where, orderBy: [{ movementDate: "desc" }, { id: "desc" }],
+    select: {
+      id: true, movementDate: true, productId: true, movementType: true, quantity: true,
+      previousQuantity: true, newQuantity: true, referenceType: true, referenceId: true,
+      reason: true, notes: true, createdById: true, createdBy: { select: { name: true } },
+      product: { select: { name: true, sku: true, productCode: true, category: { select: { name: true } } } },
+    },
+  });
+  const orderIds = Array.from(new Set(movements
+    .filter((m) => m.referenceType === "ORDER" && m.referenceId)
+    .map((m) => m.referenceId as string)));
+  const orders = orderIds.length ? await prisma.order.findMany({
+    where: { id: { in: orderIds } }, select: { id: true, orderNumber: true },
+  }) : [];
+  const orderNumberById = new Map(orders.map((order) => [order.id, order.orderNumber]));
+  return movements.map((m) => ({
+    "Movement ID (PK)": m.id, Date: m.movementDate.toISOString(),
+    "Product ID (FK)": m.productId, "Product Code": m.product.productCode,
+    Product: m.product.name, SKU: m.product.sku ?? "", Category: m.product.category?.name ?? "",
+    Type: typeLabel(m.movementType), Quantity: m.quantity,
+    "Previous Quantity": m.previousQuantity, "New Quantity": m.newQuantity,
+    "Order ID (FK)": m.referenceType === "ORDER" ? m.referenceId ?? "" : "",
+    "Order Number": m.referenceType === "ORDER" ? orderNumberById.get(m.referenceId ?? "") ?? "" : "",
+    Reason: m.reason, Notes: m.notes ?? "", "Created By ID (FK)": m.createdById ?? "",
+    "Created By": m.createdBy?.name ?? "",
+  }));
+}
