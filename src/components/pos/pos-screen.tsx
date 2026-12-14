@@ -37,20 +37,23 @@ const PAYMENT_METHODS = ["CASH", "UPI", "CARD", "OTHER"];
 
 export function PosScreen({
   initialProducts,
+  initialHasMore,
   stalls,
   categories,
 }: {
   initialProducts: PosProduct[];
+  initialHasMore: boolean;
   stalls: { id: string; name: string }[];
   categories: PosCategory[];
 }) {
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [products, setProducts] = useState<PosProduct[]>(initialProducts);
-  const [hasMore, setHasMore] = useState(initialProducts.length === 24);
+  const [hasMore, setHasMore] = useState(initialHasMore);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const requestVersion = useRef(0);
+  const isFirstProductEffect = useRef(true);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [orderDiscount, setOrderDiscount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState("CASH");
@@ -62,6 +65,10 @@ export function PosScreen({
   const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
+    if (isFirstProductEffect.current) {
+      isFirstProductEffect.current = false;
+      return;
+    }
     const version = ++requestVersion.current;
     const timer = window.setTimeout(async () => {
       setIsLoadingProducts(true);
@@ -84,7 +91,8 @@ export function PosScreen({
   }, [query, categoryId]);
 
   async function loadMoreProducts() {
-    if (isLoadingMore || !hasMore) return;
+    if (isLoadingMore || isLoadingProducts || !hasMore) return;
+    const version = requestVersion.current;
     setIsLoadingMore(true);
     try {
       const result = await searchPosProducts({
@@ -92,6 +100,7 @@ export function PosScreen({
         categoryId,
         skip: products.length,
       });
+      if (requestVersion.current !== version) return;
       setProducts((current) => [...current, ...result.products]);
       setHasMore(result.hasMore);
     } finally {
