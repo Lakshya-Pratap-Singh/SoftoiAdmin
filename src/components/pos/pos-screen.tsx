@@ -70,8 +70,8 @@ export function PosScreen({
       return;
     }
     const version = ++requestVersion.current;
+    setIsLoadingProducts(true);
     const timer = window.setTimeout(async () => {
-      setIsLoadingProducts(true);
       try {
         const result = await searchPosProducts({ query, categoryId, skip: 0 });
         if (requestVersion.current !== version) return;
