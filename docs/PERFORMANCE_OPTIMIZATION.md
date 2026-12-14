@@ -61,7 +61,7 @@ The profit calculation intentionally retains the existing convention: historical
 
 ## Verification plan
 
-A detailed staging regression checklist and measurement worksheet is maintained in `docs/STAGING_VERIFICATION.md`. The latest POS catalogue code passed the repository CI workflow (lint, TypeScript, tests, and production build) on commit `45f203e`. The documentation-only follow-up commit is also queued for CI.
+A detailed staging regression checklist and measurement worksheet is maintained in `docs/STAGING_VERIFICATION.md`. The CI workflow now provisions a disposable PostgreSQL 16 service, applies the Prisma schema with `db push`, and sets `TEST_DATABASE_URL` so database integration tests run rather than being skipped. Commit `492ef78` passed lint, TypeScript, all 98 tests (0 skipped), and the production build.
 
 Run these checks from the repository root:
 
@@ -100,3 +100,10 @@ These require separate design and regression work to preserve existing export/im
 - Fixed date-format validation in Stock History and its export path so valid YYYY-MM-DD filters are accepted.
 
 These changes still require the concurrency and filter regression checks in the staging checklist. Row locking is a correctness safeguard, not a substitute for measured query plans or load testing.
+
+
+### Low-stock and product-performance report scalability
+- Low Stock now uses a database-side count and a 50-row page ordered by current stock, product name, and ID. It no longer loads every active product into Node.js and filters/sorts in memory.
+- Low-stock export is an authenticated on-demand query that still exports every matching product rather than only the visible page.
+- Product Performance now aggregates completed order lines in PostgreSQL, returns summary totals separately, and loads only the top 50 product groups for the current page. Its full filtered export is generated on demand.
+- Product Performance date filters are validated as real YYYY-MM-DD dates and use a half-open UTC date range, including the full selected end date.

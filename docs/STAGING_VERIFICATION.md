@@ -72,6 +72,11 @@ Use an anonymized staging copy. If the staging database cannot be reset to the s
 - [ ] Order cancellation restores stock correctly and creates one continuous restoration ledger sequence per product.
 - [ ] Full filtered exports include all matching rows and preserve expected columns.
 
+### Reports
+- [ ] Product Performance date filters include the complete selected end date and reject malformed dates safely.
+- [ ] Product Performance summary totals match a direct aggregate over completed order lines with non-null product IDs.
+- [ ] Product Performance ranking, tie ordering, pagination and full export agree with a direct grouped SQL query.
+
 ### Stock History
 - [ ] Movement type, product search and date filters work together.
 - [ ] The end date includes the full selected day.

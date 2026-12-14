@@ -187,3 +187,33 @@ Compare the same query before and after a proposed index, with the same data dis
 6. Apply to production only in a planned maintenance/release step after explicit approval.
 
 No production migration or database setting change is part of this branch update.
+
+
+### Product Performance: grouped ranking query
+
+The report now aggregates in PostgreSQL and paginates the grouped product results. Use representative dates from staging:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT oi."productId", SUM(oi.quantity) AS units_sold,
+       SUM(oi.total) AS revenue, COUNT(*) AS order_lines
+FROM order_items oi
+JOIN orders o ON o.id = oi."orderId"
+WHERE oi."productId" IS NOT NULL
+  AND o.status = 'COMPLETED'
+GROUP BY oi."productId"
+ORDER BY SUM(oi.quantity) DESC, oi."productId" ASC
+LIMIT 50 OFFSET 0;
+```
+
+### Low Stock: count and page query
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT id, name, "currentStock", "minimumStock"
+FROM products
+WHERE status = 'ACTIVE'
+  AND "currentStock" <= "minimumStock"
+ORDER BY "currentStock" ASC, name ASC, id ASC
+LIMIT 50 OFFSET 0;
+```
