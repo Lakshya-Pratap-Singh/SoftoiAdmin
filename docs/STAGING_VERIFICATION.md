@@ -81,6 +81,10 @@ Use an anonymized staging copy. If the staging database cannot be reset to the s
 - [ ] Product Performance summary totals match a direct aggregate over completed order lines with non-null product IDs.
 - [ ] Product Performance ranking, tie ordering, pagination and full export agree with a direct grouped SQL query.
 
+### Stall analytics
+- [ ] Stall detail revenue, completed/cancelled counts, discounts, units, average order value, payment methods, daily sales, artisan revenue, top products and estimated profit match direct SQL calculations.
+- [ ] Stall-by-artisan detail totals and its latest-25-order list match the stall-level report, including unassigned products and order-level discount allocation.
+
 ### Stock History
 - [ ] Movement type, product search and date filters work together.
 - [ ] The end date includes the full selected day.
@@ -104,6 +108,8 @@ Measure baseline and optimized branch using the same staging snapshot, browser, 
 | POS search response | | | | | |
 | POS category change | | | | | |
 | POS load more | | | | | |
+| Stall detail analytics | | | | | |
+| Stall-by-artisan detail | | | | | |
 | Full Products export | | | | | |
 | Full Stock History export | | | | | |
 
