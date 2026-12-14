@@ -8,14 +8,14 @@ This is a read-only diagnostic plan for the Softoi Admin database. It deliberate
 |---|---|---|---|
 | Products | Active/archive status, optional category/type, newest first, 50 rows | Product categoryId and status; productCode and SKU are unique | Whether the planner sorts a large candidate set or scans many rows for the selected filters |
 | Inventory | Active products, optional name/SKU/productCode substring search, name sort, 50 rows | Product status; productCode and SKU unique | Whether status filtering plus name sort benefits from a composite index; substring search is a separate problem |
-| Orders | Optional channel/status filters, orderDate DESC, first 100 | Orders salesChannel, status, orderDate individually; orderNumber unique | Whether bitmap index combination or a composite index is cheaper |
-| Stock history | Optional movement type/date range, movementDate DESC, first 200 | StockMovement movementType and movementDate individually; productId individually | Whether a type/date or product/date composite index reduces scanned rows |
+| Orders | Optional channel/status filters, orderDate DESC, first 50 | Orders salesChannel, status, orderDate individually; orderNumber unique | Whether bitmap index combination or a composite index is cheaper |
+| Stock history | Optional movement type/date range, movementDate DESC, first 50 | StockMovement movementType and movementDate individually; productId individually | Whether a type/date or product/date composite index reduces scanned rows |
 | Dashboard COGS | Join all completed orders to order_items and products, aggregate quantity × current product cost | Orders status; OrderItem orderId and productId | Join order, rows read, buffer hits/reads and aggregate time |
 | Stall revenue | Completed orders grouped by stallId | Orders status and stallId individually | Whether a partial/composite index on completed orders with a stallId is justified |
 
 Important query-shape observation: Prisma `contains` with case-insensitive mode typically becomes a leading-wildcard ILIKE pattern (`%term%`). A normal B-tree index on name/SKU/productCode will not accelerate that pattern. Do not add ordinary text B-tree indexes expecting them to fix substring search.
 
-Another observation: the Products page currently obtains matching stock-status product IDs with a separate raw query, transfers all those IDs into Node.js, then uses them in a second Prisma query/count. This may become expensive when many products match. Measure it; if it is material, replace it with one SQL predicate in the paginated query and its count rather than building a huge ID array.
+The Products page now applies stock-status conditions together with search/category/type/status filters in the SQL count and paginated ID query. This avoids transferring a potentially large stock-status ID list into Node.js. Compare the SQL path against the default Prisma path for representative filters and verify both return identical row counts.
 
 ## 1. Confirm table sizes and existing indexes
 
@@ -107,7 +107,7 @@ SELECT id, "orderNumber", total, status, "orderDate"
 FROM orders
 WHERE status = 'COMPLETED'
 ORDER BY "orderDate" DESC
-LIMIT 100;
+LIMIT 50;
 ```
 
 ### Stock history: latest movements
@@ -117,7 +117,7 @@ EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
 SELECT id, "productId", "movementType", quantity, "movementDate"
 FROM stock_movements
 ORDER BY "movementDate" DESC
-LIMIT 200;
+LIMIT 50;
 ```
 
 ### Stock history: one product over time
