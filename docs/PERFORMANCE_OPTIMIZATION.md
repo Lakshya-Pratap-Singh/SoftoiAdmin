@@ -13,6 +13,13 @@ This change set is isolated on `performance/softoi-admin-optimization`. It does 
 
 The profit calculation intentionally retains the existing convention: historical order cost uses the product's current `costPrice`, because the order item schema does not snapshot cost at sale time. This is an approximation, not historical COGS.
 
+### Orders and customers page efficiency
+- Customers now loads only 50 rows per page, selects only fields used in the table, and requests order counts only for those displayed customers.
+- Customer export retrieves the full dataset only after an authenticated export request.
+- Orders now loads 50 rows per page with only the table fields selected, rather than always loading the latest 100 orders.
+- Order export retrieves all rows matching the active channel/status filters only after an authenticated export request.
+- Both pages use stable secondary ID ordering so pagination does not shuffle rows with identical timestamps.
+
 ### POS cart stock correctness and write efficiency
 - Stock validation now totals requested quantities by product. Repeated lines for the same product can no longer independently pass validation when their combined quantity exceeds available stock.
 - Stock movement rows retain one row per cart line and use a continuous before/after stock sequence.
