@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
-import * as XLSX from "xlsx";
 import { exportAllData } from "@/lib/actions/export";
 
 function dateStamp() {
@@ -23,6 +22,7 @@ export function ExportAllDataButton() {
         return;
       }
 
+      const XLSX = await import("xlsx");
       const workbook = XLSX.utils.book_new();
       for (const table of result.tables) {
         // Excel sheet names cap at 31 characters — all our table names are
