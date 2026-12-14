@@ -128,7 +128,7 @@ SELECT id, "movementType", quantity, "movementDate"
 FROM stock_movements
 WHERE "productId" = '<REAL_STAGING_PRODUCT_ID>'
 ORDER BY "movementDate" DESC
-LIMIT 200;
+LIMIT 50;
 ```
 
 ### Dashboard: cost aggregation
