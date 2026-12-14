@@ -1,5 +1,7 @@
 "use server";
 
+import { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { getStockStatus, STOCK_STATUS_LABEL } from "@/lib/stock-status";
@@ -128,6 +130,72 @@ export async function getInventoryExportRows(q?: string): Promise<ExportRow[]> {
   }));
 }
 
+
+type ProductPerformanceExportFilters = { from?: string; to?: string };
+
+export async function getProductPerformanceExportRows(filters: ProductPerformanceExportFilters): Promise<ExportRow[]> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("You must be signed in to export product performance.");
+
+  const fromDate = stockExportDate(filters.from);
+  const toDate = stockExportDate(filters.to, true);
+  const clauses: Prisma.Sql[] = [
+    Prisma.sql`oi."productId" IS NOT NULL`,
+    Prisma.sql`o.status::text = 'COMPLETED'`,
+  ];
+  if (fromDate) clauses.push(Prisma.sql`o."orderDate" >= ${fromDate}`);
+  if (toDate) clauses.push(Prisma.sql`o."orderDate" < ${toDate}`);
+  const whereSql = Prisma.join(clauses, " AND ");
+
+  const rows = await prisma.$queryRaw<Array<{
+    id: string;
+    productCode: string;
+    name: string;
+    sku: string | null;
+    categoryId: string | null;
+    categoryName: string | null;
+    artisanId: string | null;
+    artisanName: string | null;
+    artisanCode: string | null;
+    unitsSold: bigint;
+    revenue: string;
+    orderLines: bigint;
+    currentStock: number;
+  }>>(Prisma.sql`
+    SELECT
+      p.id, p."productCode", p.name, p.sku, p."categoryId",
+      c.name AS "categoryName", p."artisanId",
+      a.name AS "artisanName", a.code AS "artisanCode",
+      SUM(oi.quantity)::bigint AS "unitsSold",
+      COALESCE(SUM(oi.total), 0)::text AS revenue,
+      COUNT(*)::bigint AS "orderLines",
+      p."currentStock"
+    FROM order_items oi
+    INNER JOIN orders o ON o.id = oi."orderId"
+    INNER JOIN products p ON p.id = oi."productId"
+    LEFT JOIN categories c ON c.id = p."categoryId"
+    LEFT JOIN artisans a ON a.id = p."artisanId"
+    WHERE ${whereSql}
+    GROUP BY p.id, c.name, a.name, a.code
+    ORDER BY SUM(oi.quantity) DESC, p.id ASC
+  `);
+
+  return rows.map((row, index) => ({
+    Rank: index + 1,
+    "Product ID (PK)": row.id,
+    "Product Code": row.productCode,
+    "Product Name": row.name,
+    SKU: row.sku ?? "",
+    "Category ID (FK)": row.categoryId ?? "",
+    Category: row.categoryName ?? "",
+    "Artisan ID (FK)": row.artisanId ?? "",
+    Artisan: row.artisanName ? `${row.artisanName} (${row.artisanCode ?? ""})` : "",
+    "Units Sold": Number(row.unitsSold),
+    Revenue: row.revenue,
+    "Order Lines": Number(row.orderLines),
+    "Current Stock": row.currentStock,
+  }));
+}
 
 export async function getLowStockExportRows(): Promise<ExportRow[]> {
   const session = await auth();
