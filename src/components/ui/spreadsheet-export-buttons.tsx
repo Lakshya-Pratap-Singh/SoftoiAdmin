@@ -2,7 +2,6 @@
 
 import { useTransition } from "react";
 import { Download } from "lucide-react";
-import * as XLSX from "xlsx";
 
 type ExportRow = Record<string, string | number | null | undefined>;
 
@@ -25,6 +24,7 @@ export function SpreadsheetExportButtons({
     startTransition(async () => {
       const exportRows = getRows ? await getRows() : rows ?? [];
       if (exportRows.length === 0) return;
+      const XLSX = await import("xlsx");
       const worksheet = XLSX.utils.json_to_sheet(exportRows);
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Export");
