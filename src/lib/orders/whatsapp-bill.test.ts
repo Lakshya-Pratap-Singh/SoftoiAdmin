@@ -23,6 +23,8 @@ test("WhatsApp bill message includes the order details and totals", () => {
   assert.match(message, /Crochet Bouquet x 2 @ ₹500\.00 = ₹950\.00 \(discount ₹50\.00\)/);
   assert.match(message, /Total: ₹850\.00/);
   assert.match(message, /Payment: UPI/);
+  assert.match(message, /Website: https:\/\/www\.softoi\.shop/);
+  assert.match(message, /Instagram: https:\/\/www\.instagram\.com\/softoi\.shop\?jplx=MW92YnBidWdtZWF1eQ==/);
 });
 
 test("WhatsApp bill URL normalizes a local Indian number and encodes the bill", () => {

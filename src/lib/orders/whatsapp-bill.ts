@@ -42,6 +42,10 @@ export function buildWhatsappBillMessage(bill: WhatsappBill): string {
     `Payment: ${bill.paymentMethod ?? "—"}`,
     "",
     "Thank you for your purchase!",
+    "",
+    "Feedback & more products:",
+    "Website: https://www.softoi.shop",
+    "Instagram: https://www.instagram.com/softoi.shop?jplx=MW92YnBidWdtZWF1eQ==",
   ].join("\n");
 }
 
