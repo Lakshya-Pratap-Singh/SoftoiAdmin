@@ -75,10 +75,10 @@ export async function createOrder(
           const total = Math.max(subtotal - orderDiscount, 0);
 
           let customerId: string | null = null;
-          if (customerName) {
+          if (customerName || customerPhone) {
             const customer = await tx.customer.create({
               data: {
-                name: customerName,
+                name: customerName || "Walk-in",
                 phone: customerPhone || null,
                 email: customerEmail || null,
               },

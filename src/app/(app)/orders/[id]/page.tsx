@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
-import { XCircle, CheckCircle2 } from "lucide-react";
+import { XCircle, CheckCircle2, MessageCircle } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatCurrency } from "@/lib/utils";
 import { cancelOrder } from "@/lib/actions/orders";
 import { OrderQRPanel } from "@/components/artisan-feedback/order-qr-panel";
+import { PrintButton } from "@/components/artisan-feedback/print-button";
+import { buildWhatsappBillMessage, buildWhatsappBillUrl } from "@/lib/orders/whatsapp-bill";
 
 const STATUS_TONE = {
   DRAFT: "neutral",
@@ -31,6 +33,24 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   });
   if (!order) notFound();
 
+  const billMessage = buildWhatsappBillMessage({
+    orderNumber: order.orderNumber,
+    orderDate: order.orderDate.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }),
+    customerName: order.customer?.name || "Walk-in",
+    items: order.items.map((item) => ({
+      productName: item.productNameSnapshot,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice.toString(),
+      discount: item.discount.toString(),
+      total: item.total.toString(),
+    })),
+    subtotal: order.subtotal.toString(),
+    discount: order.discount.toString(),
+    total: order.total.toString(),
+    paymentMethod: order.paymentMethod ? label(order.paymentMethod) : null,
+  });
+  const whatsappUrl = buildWhatsappBillUrl(order.customer?.phone, billMessage);
+
   return (
     <div>
       <PageHeader
@@ -39,6 +59,17 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         actions={
           <>
             <StatusBadge label={label(order.status)} tone={STATUS_TONE[order.status]} />
+            <PrintButton />
+            {order.status === "COMPLETED" && whatsappUrl && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 rounded-md bg-good px-4 py-2.5 text-sm font-medium text-white hover:opacity-90"
+              >
+                <MessageCircle size={16} /> Send bill on WhatsApp
+              </a>
+            )}
             {order.status === "COMPLETED" && (
               <form action={cancelOrder.bind(null, order.id)}>
                 <button
@@ -105,6 +136,17 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <dt className="text-ink-muted">Customer</dt>
               <dd className="text-ink">{order.customer?.name || "Walk-in"}</dd>
             </div>
+            {order.customer?.phone && (
+              <div className="flex justify-between">
+                <dt className="text-ink-muted">Phone</dt>
+                <dd className="text-ink">{order.customer.phone}</dd>
+              </div>
+            )}
+            {order.status === "COMPLETED" && !whatsappUrl && (
+              <p className="text-xs text-ink-faint">
+                Add a valid customer phone number at checkout to share this bill on WhatsApp.
+              </p>
+            )}
             <div className="flex justify-between">
               <dt className="text-ink-muted">Sales channel</dt>
               <dd className="text-ink">{label(order.salesChannel)}</dd>
