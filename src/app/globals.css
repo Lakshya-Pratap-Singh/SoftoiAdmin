@@ -93,3 +93,54 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body:has(.order-print-content) {
+    background: white !important;
+    overflow: visible !important;
+  }
+
+  body:has(.order-print-content) * {
+    visibility: hidden !important;
+  }
+
+  body:has(.order-print-content) .order-print-content,
+  body:has(.order-print-content) .order-print-content * {
+    visibility: visible !important;
+  }
+
+  body:has(.order-print-content) .order-print-content {
+    display: block !important;
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    width: 100%;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #000 !important;
+    background: #fff !important;
+  }
+
+  .order-print-content a {
+    color: #000 !important;
+  }
+
+  .order-print-content table {
+    border-collapse: collapse;
+  }
+
+  .order-print-content th,
+  .order-print-content td {
+    border-bottom: 1px solid #ccc;
+  }
+
+  .order-print-content tr,
+  .order-print-content .print-section {
+    break-inside: avoid;
+  }
+}
